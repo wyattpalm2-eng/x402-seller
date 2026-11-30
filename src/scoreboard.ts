@@ -196,6 +196,23 @@ export function recommend(q: string, limit = 5) {
   };
 }
 
+/** Where we stand on the scoreboard: rank by repeat buyers among sellers with any payment. */
+export function ourStanding() {
+  if (!BOARD) return { status: "measuring" };
+  const me = BOARD.stats.get(OURS);
+  const ranked = [...BOARD.stats.entries()].filter(([, s]) => s.payments > 0 || s.giant)
+    .sort((a, b) => (b[1].giant ? 1 : 0) - (a[1].giant ? 1 : 0) || b[1].repeat_buyers - a[1].repeat_buyers || b[1].buyers - a[1].buyers);
+  const pos = ranked.findIndex(([w]) => w === OURS);
+  return {
+    status: "measured",
+    measured_at: new Date(BOARD.at).toISOString(),
+    window_hours: BOARD.window_hours,
+    sellers_with_payments: ranked.length,
+    rank: pos >= 0 ? pos + 1 : null,
+    ours: me ?? null,
+  };
+}
+
 // ─── /x402/leaderboard (free) ────────────────────────────────────────────────
 let LB: { at: number; body: unknown } | null = null;
 export function leaderboard() {

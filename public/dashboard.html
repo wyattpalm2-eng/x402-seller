@@ -102,6 +102,21 @@ tr.hl td{background:rgba(126,226,168,.035)}
 .verd .n{font-size:20px;font-weight:500;margin-top:4px;letter-spacing:-.02em}
 .verd .s{font-size:11px;color:var(--ink-3)}
 
+.weeks{display:flex;align-items:flex-end;gap:6px;height:130px;margin-top:6px}
+.weeks .wk{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;height:100%;position:relative}
+.weeks .wk span{display:block;border-radius:5px 5px 2px 2px;transform-origin:bottom;transform:scaleY(0);transition:transform 1.2s var(--spring)}
+.weeks .wk .a{background:linear-gradient(180deg,var(--good),rgba(126,226,168,.35))}
+.weeks .wk .c{background:rgba(255,255,255,.07);margin-bottom:2px}
+.list{display:grid;gap:0}
+.list .row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--hair);font-size:12.5px}
+.list .row .k{color:var(--ink)}
+.list .row .s{color:var(--ink-3);font-size:11.5px}
+.hub{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media(max-width:760px){.hub{grid-template-columns:repeat(2,1fr)}}
+.hub a{padding:14px;border-radius:14px;border:1px solid var(--hair);background:rgba(255,255,255,.015);transition:border-color .5s var(--spring),transform .5s var(--spring)}
+.hub a:hover{border-color:var(--hair-2);transform:translateY(-2px)}
+.hub a b{display:block;font-size:13px;font-weight:500;color:var(--ink)}
+.hub a span{font-size:11.5px;color:var(--ink-3)}
 .foot{margin-top:28px;font-size:11.5px;color:var(--ink-3);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .foot a{border-bottom:1px solid var(--hair)}
 
@@ -192,6 +207,45 @@ tr.hl td{background:rgba(126,226,168,.035)}
       <div class="h"><span class="lbl">/signal · what followed each call</span><a href="/truth/signal">ledger ↗</a></div>
       <div class="verd" id="sig"></div>
       <p class="sub" style="margin-top:14px" id="sigsub"></p>
+    </div></div>
+
+    <!-- Market + listings -->
+    <div class="shell s6 rv"><div class="core">
+      <div class="h"><span class="lbl">x402 market · 48h scoreboard</span><a href="/x402/leaderboard">leaderboard ↗</a></div>
+      <div class="kpi"><div class="n" id="rank" style="margin-top:0">–</div></div>
+      <p class="sub" id="ranksub">Ranked by repeat buyers among every Base seller in Coinbase's Bazaar and PayAI.</p>
+      <div class="list" id="mtop" style="margin-top:14px"></div>
+    </div></div>
+    <div class="shell s6 rv"><div class="core">
+      <div class="h"><span class="lbl">Where you're listed</span><span class="sub" id="listsub"></span></div>
+      <div class="list" id="listings"></div>
+    </div></div>
+
+    <!-- Weekly -->
+    <div class="shell s12 rv"><div class="core">
+      <div class="h"><span class="lbl">Interest by week</span><span class="sub"><span style="color:var(--ink-2)">■</span> price checks &nbsp; <span class="g">■</span> from agents</span></div>
+      <div class="weeks" id="weeks"></div>
+      <div class="tlx" id="weeksx"></div>
+      <p class="sub" style="margin-top:12px" id="weeksub"></p>
+    </div></div>
+
+    <!-- Every page -->
+    <div class="shell s12 rv"><div class="core">
+      <div class="h"><span class="lbl">Every page</span></div>
+      <div class="hub">
+        <a href="/"><b>Homepage</b><span>free checker, proof</span></a>
+        <a href="/sales"><b>Sales ledger</b><span>every on-chain payment</span></a>
+        <a href="/x402/leaderboard"><b>Leaderboard</b><span>top x402 sellers</span></a>
+        <a href="/catalog"><b>Catalog</b><span>products and prices</span></a>
+        <a href="/accuracy"><b>Accuracy</b><span>rug calls and misses</span></a>
+        <a href="/truth"><b>Truth engine</b><span>all graded ledgers</span></a>
+        <a href="/company"><b>Company</b><span>the real books</span></a>
+        <a href="/funnel"><b>Funnel</b><span>looked, didn't buy</span></a>
+        <a href="/demand"><b>Demand</b><span>since last restart</span></a>
+        <a href="/llms.txt"><b>llms.txt</b><span>what agents read</span></a>
+        <a href="https://basescan.org/address/0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df" target="_blank" rel="noopener"><b>Wallet</b><span>on Basescan</span></a>
+        <a href="https://github.com/wyattpalm2-eng/x402-seller/issues" target="_blank" rel="noopener"><b>Sale alerts</b><span>GitHub issues</span></a>
+      </div>
     </div></div>
 
     <!-- Live -->
@@ -361,6 +415,51 @@ tr.hl td{background:rgba(126,226,168,.035)}
       sv.append(box);
     });
     $("sigsub").textContent = sig ? `${sig.graded} calls graded 24h later, ${sig.hit_rate_pct}% right overall. Every answer now ships this record so buyers can price it in.` : "";
+
+    // Market, listings, weekly (one server feed)
+    const ds = await get("/dashboard/status");
+    const st2 = ds?.market?.standing;
+    if (st2?.status === "measured") {
+      $("rank").textContent = "";
+      $("rank").append(document.createTextNode(st2.rank ? "#" + st2.rank : "unranked"));
+      $("rank").append(el("small", null, st2.rank ? `of ${st2.sellers_with_payments}` : "no payments in 48h"));
+      const o = st2.ours;
+      $("ranksub").textContent = o ? `You: ${o.payments} payments, ${o.buyers} buyers, ${o.repeat_buyers} repeat in ${st2.window_hours}h. Sellers ranked by repeat buyers.` : "Ranked by repeat buyers.";
+    } else { $("rank").textContent = "measuring…"; $("ranksub").textContent = "The 48h scoreboard builds in the first ~30 minutes after a restart."; }
+    const mt = $("mtop"); mt.textContent = "";
+    (ds?.market?.top || []).forEach((x) => {
+      const row = el("div", "row"); row.append(el("span", "mono m", "#" + x.rank));
+      const mid = el("div"); mid.append(el("div", "k", x.host || "?")); mid.append(el("div", "s", x.niche)); row.append(mid);
+      const ev = x.evidence || {}; row.append(el("span", "mono " + (x.ours ? "g" : ""), ev.repeat_buyers != null ? `${ev.repeat_buyers} repeat` : ev.status || ""));
+      mt.append(row);
+    });
+    const L = ds?.listings, lh = $("listings"); lh.textContent = "";
+    const lrow = (name, val, note, ok) => { const r = el("div", "row"); r.append(el("span", "tag " + (ok === true ? "g" : ok === false ? "w" : "m"), ok === true ? "live" : ok === false ? "partial" : "info")); const m = el("div"); m.append(el("div", "k", name)); m.append(el("div", "s", note)); r.append(m); r.append(el("span", "mono", val)); lh.append(r); };
+    if (L && L.payai) {
+      lrow("PayAI", `${L.payai.listed}/${L.payai.of}`, "routes listed; the rest list after their first paid call", L.payai.listed > 0 ? (L.payai.listed === L.payai.of ? true : false) : false);
+      if (L.index402) lrow("402index", `${L.index402.healthy}/${L.index402.listed}`, "your listings marked healthy", L.index402.listed > 0);
+      else lrow("402index", "–", "402index did not answer at the last check", null);
+      if (L.mcp_registry) lrow("Official MCP registry", "v" + (L.mcp_registry.version || "?"), L.mcp_registry.status || "", L.mcp_registry.status === "active");
+      $("listsub").textContent = "checked " + ago(L.checked_at);
+    } else { $("listsub").textContent = "checking…"; }
+    lrow("x402scan", "33 routes", "submitted Nov 24; re-submit after adding routes", null);
+    lrow("agent402 router", "39 tools", "registered Nov 24; re-crawls on its own", null);
+    const wk = ds?.weekly || [], wh = $("weeks"); wh.textContent = ""; $("weeksx").textContent = "";
+    const mxw = Math.max(1, ...wk.map((w) => w.checks));
+    wk.forEach((w) => {
+      const col = el("div", "wk"); col.title = `week of ${day(w.week)}: ${w.checks} price checks, ${w.agent} from agents, ${w.mcp} MCP calls`;
+      const c = el("span", "c"), a = el("span", "a");
+      c.style.height = `${100 * Math.max(0, w.checks - w.agent) / mxw}%`; a.style.height = `${100 * w.agent / mxw}%`;
+      col.append(c, a); wh.append(col);
+      requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transform = "scaleY(1)"; a.style.transform = "scaleY(1)"; }));
+    });
+    if (wk.length) {
+      $("weeksx").append(el("span", null, day(wk[0].week))); $("weeksx").append(el("span", null, "this week"));
+      // The newest bar is a partial week, so the comparison uses the last two COMPLETE weeks.
+      const cur = wk[wk.length - 1], full = wk[wk.length - 2], prev = wk[wk.length - 3];
+      const pct = full && prev && prev.checks ? Math.round(100 * (full.checks - prev.checks) / prev.checks) : null;
+      $("weeksub").textContent = (full ? `Last full week: ${full.checks.toLocaleString()} price checks (${full.agent.toLocaleString()} from agents), ${full.mcp} MCP calls` + (pct != null ? ` · ${pct >= 0 ? "+" : ""}${pct}% vs the week before` : "") + ". " : "") + `This week so far: ${cur.checks.toLocaleString()} checks.`;
+    }
 
     // Live since restart
     const lv = $("live"); lv.textContent = "";

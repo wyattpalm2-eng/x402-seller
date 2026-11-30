@@ -63,6 +63,7 @@ import { dashAuthed, loginPage, dashAuthRouter } from "./dashauth.js";
 import { trustRouter, trustRoutes, trustCatalog, validateTrust, startTrustIndex } from "./trust.js";
 import { RETIRED_PATHS, RETIRED_DETAIL } from "./licensing.js";
 import { scoreboardRouter, scoreboardRoutes, scoreboardCatalog, validateRecommend, startScoreboard, leaderboard } from "./scoreboard.js";
+import { startDashStatus, dashStatus, setCatalogPaths } from "./dashstatus.js";
 import { batchRouter, batchRoutes, batchCatalog, validateBatch, coinbaseMarkets } from "./batch.js";
 import { price } from "./prices.js";
 
@@ -202,6 +203,7 @@ const routes = {
 // the catalog, so nothing advertises or charges for them.
 for (const p of RETIRED_PATHS) delete (routes as Record<string, unknown>)[`GET ${p}`];
 for (let i = CATALOG.length - 1; i >= 0; i--) if (RETIRED_PATHS.has(String(CATALOG[i].route).split(" ")[1])) CATALOG.splice(i, 1);
+setCatalogPaths(CATALOG.map((e) => String(e.route).split(" ")[1]));
 
 // Plain-words label in front of every paid route's 402 description (see keywords.ts).
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
@@ -391,6 +393,8 @@ app.get("/stats", freeRateLimit, (_req, res) => res.json(stats()));
 app.get("/sales", freeRateLimit, (_req, res) => res.json(salesLedger()));
 // FREE: x402 sellers ranked by repeat buyers (scoreboard.ts). A discovery magnet for the paid tools.
 app.get("/x402/leaderboard", freeRateLimit, (_req, res) => res.json(leaderboard()));
+// Owner dashboard feed (dashstatus.ts): listings, weekly interest, market rank. Public data only.
+app.get("/dashboard/status", freeRateLimit, (_req, res) => res.json(dashStatus()));
 // Raw settle receipts for the truth-snapshot workflow (route, tx hash, time; no buyer data).
 app.get("/sales/receipts/raw", freeRateLimit, (_req, res) => res.json({ rows: receiptsRaw() }));
 // THE WANT LIST: routes real external clients asked for and we do not have. Observed demand.
@@ -947,6 +951,7 @@ app.listen(PORT, () => {
   startWarm(); // keep the homepage example tokens cached (warm.ts)
   startTrustIndex(); // daily index of every Base x402 seller for /x402/check (trust.ts)
   startScoreboard(); // 48h on-chain demand per seller, every 12h (scoreboard.ts)
+  startDashStatus(); // directory listing checks for the dashboard, every 6h (dashstatus.ts)
   startTruthSignal(); // second enrollment: /signal + /brief grade their market calls (/truth/signal)
   startDemandHistory(); // snapshot /demand to a committed JSONL so the trend survives redeploys
 });
