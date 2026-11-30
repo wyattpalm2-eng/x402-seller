@@ -47,7 +47,7 @@ const r = await payFetch("https://x402-seller-m8nx.onrender.com/vet?chain=base&a
 ## Endpoints
 
 <!-- pricing:start -->
-Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog) by `scripts/readme-pricing.mts` (29 paid routes). The 402 challenge is the price of record; this table is a copy of it.
+Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog) by `scripts/readme-pricing.mts` (30 paid routes). The 402 challenge is the price of record; this table is a copy of it.
 
 | Route | Price | What you get |
 |---|---|---|
@@ -65,6 +65,7 @@ Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog
 | `GET /weather/consensus?lat=40.71&lon=-74.01` | $0.01 | Cross-source weather consensus + agreement score (keyless: Open-Meteo + NOAA + 7Timer). |
 | `GET /wx/ag/:lat/:lon` | $0.01 | Agricultural risk metrics from Open-Meteo: 13 hourly variables synthesized into a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/low-soil-moisture flags. |
 | `GET /wx/storm?lat=30.26&lon=-97.74` | $0.01 | Storm risk for any coordinate: resolves NOAA/NWS active-alert GeoJSON polygons with real point-in-polygon math, blends in wind and severity, and returns one scored risk verdict. |
+| `GET /x402/recommend?q=transcribe+audio&limit=5` | $0.01 | Which x402 service should my agent use for this? |
 | `GET /briefs?symbols=BTC,ETH,SOL` | $0.005 | Up to 10 market-regime reads (risk_on / risk_off / neutral from price move, perp funding and sentiment) in ONE paid call, plus an overall verdict for the basket. |
 | `GET /prices?symbols=BTC,ETH,SOL` | $0.005 | Up to 20 spot crypto prices in one call |
 | `GET /watchlist?symbols=BTC,ETH,SOL` | $0.005 | Up to 20 momentum verdicts (bullish / bearish / neutral) in ONE paid call, with a tally. |
