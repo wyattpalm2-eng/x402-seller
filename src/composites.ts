@@ -93,9 +93,14 @@ export async function vetToken(chainKey: string, address: string) {
     else if (security.verdict === "warning") verdict = "caution";
     why.push(...security.red_flags.map((f: string) => `security: ${f}`));
     // Static vs live-simulation disagreement must never read as "clear".
-    if (security.needs_review) {
+    // For an established token the sell simulation settles a static/dynamic disagreement (rugcal.ts),
+    // so it is noted but does not pull the verdict to caution. For a fresh launch it still does.
+    const establishedTok = (security as any)?.survival?.population === "established";
+    if (security.needs_review && !establishedTok) {
       if (verdict === "clear") verdict = "caution";
       why.push("security: static and live-sim checks disagree — treat as unverified");
+    } else if (security.needs_review) {
+      why.push("note: static and live-sim checks disagree; the sell simulation passed on an established token");
     }
   } else {
     verdict = "caution";
@@ -259,7 +264,7 @@ function accept(price: string, description: string) {
 }
 
 export const compositesRoutes = {
-  "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go. Returns P(pool survives 6h) as a calibrated probability with the measured out-of-sample rug rate for that band attached, plus market data, live buy/sell simulation and liquidity-drain trend. Model fit on 1,022 of our own graded outcomes, walk-forward AUC 0.954 — and it encodes the finding that the standard 'renounced/verified/LP-locked = safe' heuristics are inverted on Base. See /model."),
+  "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go: clear / caution / avoid with reasons, from a live buy/sell simulation, contract analysis, liquidity-drain trend, wash-trading check and a rug model fit on 3,353 graded launches. When it says avoid on a fresh launch, 94% of those tokens rugged within 6h on an out-of-time test of 1,006 tokens it never saw. It never calls a fresh launch safe (about 56% of them rug), and judges established tokens on their sell simulation and taxes. See /model."),
   "GET /brief": accept(PRICE_BRIEF, "One-call market regime brief: spot + funding/OI + sentiment → risk_on/risk_off verdict"),
 };
 

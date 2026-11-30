@@ -59,6 +59,7 @@ import { washRouter, washRoutes, washCatalog, validateWash } from "./wash.js";
 import { labeled } from "./keywords.js";
 import { stableRouter, stableRoutes, stableCatalog, validateStable } from "./stable.js";
 import { startWarm } from "./warm.js";
+import { MODEL_V2_META } from "./rugcal.js";
 import { dashAuthed, loginPage, dashAuthRouter } from "./dashauth.js";
 import { trustRouter, trustRoutes, trustCatalog, validateTrust, startTrustIndex } from "./trust.js";
 import { RETIRED_PATHS, RETIRED_DETAIL } from "./licensing.js";
@@ -488,7 +489,14 @@ app.get("/relaunches", freeRateLimit, (_req, res) => res.json(relaunchStats(rawR
 // check it. Every input below is on our public ledger at /track-record/raw.
 app.get("/model", freeRateLimit, (_req, res) =>
   res.json({
-    model: MODEL_META,
+    current_model: MODEL_V2_META,
+    correction:
+      "2026-11-30: the model below (survival-2026-08-11) advertised a walk-forward AUC of 0.954. Re-tested one row per " +
+      "token and out of time on the newest 1,006 launches, it scored 0.624, and its 'safe' band (p_rug < 0.15) actually " +
+      "rugged 43.6%. The row-level splits had let copies of the same token sit in both train and test. It no longer sets " +
+      "any verdict. The current model (above) scores 0.641 on that test; its avoid band rugged 93.9% (n=148), which is " +
+      "the claim we stand behind. Method: scripts/evaluate_rug.py.",
+    previous_model: MODEL_META,
     the_finding:
       "On Base, the standard contract-safety heuristics are INVERTED. Across 1,022 graded tokens, " +
       "'ownership renounced' tokens rugged 77.5% of the time while NOT-renounced rugged 4.8%; tokens " +
@@ -1063,8 +1071,9 @@ mint, so a full sweep of green flags is the fingerprint of a disposable memecoin
 safety.</p>
 <p style="margin:8px 0 0">We shipped that same inverted score until 2026-08-11. Our public ledger is
 what caught it — it graded our own scorer at <b>AUC 0.545</b>, a coin flip. It is now replaced by a
-model fit on those outcomes and validated walk-forward at <b>AUC 0.954</b> across 6 chronological
-folds. <a href="/model">The finding, the protocol and the calibration table</a> ·
+model fit on those outcomes. Re-tested on 2026-11-30 one row per token and out of time, its
+<b>avoid band rugged 94%</b> (148 tokens), but it cannot certify a fresh launch as safe, so it no
+longer tries; an earlier "AUC 0.954" came from splits that leaked tokens between train and test. <a href="/model">The finding, the protocol and the calibration table</a> ·
 <a href="/track-record/raw">the raw labelled data, so you can refit it yourself</a>.</p>
 </div>
 

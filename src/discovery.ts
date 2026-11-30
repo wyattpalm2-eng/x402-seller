@@ -34,16 +34,18 @@ const DESCRIPTION =
   "auto-renounce, auto-verify and auto-lock everything they mint, making a full green-flag sweep the " +
   "fingerprint of a disposable memecoin rather than evidence of safety. Every scanner scoring " +
   "'renounced = safer' has the sign backwards here; we did too until 2026-08-11, and our own receipts " +
-  "caught it. The replacement is fit on those outcomes and validated walk-forward at AUC 0.954 across 6 " +
-  "chronological folds (retired scorer: 0.545). Model card, protocol and calibration table at /model; " +
+  "caught it. The replacement is fit on those outcomes. Re-tested 2026-11-30 the strict way (one row per token, " +
+  "tested on the newest 1,006 launches it never saw): when it says AVOID, 94% of those tokens rugged within 6h; it " +
+  "never calls a fresh launch safe, because about 56% of them rug. (An earlier AUC of 0.954 came from row splits that " +
+  "let copies of a token sit in train and test; we corrected it publicly.) Model card and calibration at /model; " +
   "the raw labelled rows are at /track-record/raw so you can refit it yourself. HORIZON: 6 hours, stated " +
   "deliberately — tokens this ledger graded 'fine' at 6h were 12-of-12 dead two weeks later, so nobody " +
   "should sell you a durable 'safe' rating on this asset class. Also: /alpha/launches launch radar, " +
   "/onchain/liquidity drain detector, /screen batch watchlist check, /brief market regime, and raw feeds.";
 const WHY_PAY = [
   "the free alternatives have the sign backwards on Base: 'renounced/verified/LP-locked' tokens rugged 77.5% on our ledger vs 4.8% for not-renounced — see /model, and /track-record/raw to check us",
-  "a calibrated probability, not a points total: every answer carries the measured out-of-sample rug rate for its confidence band, so it drops straight into an expected-value calculation",
-  "validated the only way that counts: walk-forward on 1,022 of our own graded outcomes, AUC 0.954 pooled, worst fold 0.88 — against 0.545 for the hand-weighted score we retired",
+  "an avoid you can act on: tokens in its avoid band rugged 94% of the time on an out-of-time test (n=148), and every answer carries the measured rug rate for its band",
+  "honest about its limits: it will not call a fresh launch safe (about 56% rug within 6h) and it judges established tokens on their sell simulation, not a model fit on launches",
   "public self-graded track record at /track-record (free), misses included — we published our own inversion rather than hiding it",
   "data that isn't free anywhere: a LIVE buy/sell simulation and a self-collected liquidity-drain time-series — not a re-wrap of a public snapshot",
   "keyless: an agent cannot fill signup forms or manage API keys — x402 payment IS the auth",

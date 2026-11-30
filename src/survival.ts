@@ -156,7 +156,7 @@ export function addressFingerprint(address: string): { addr_zero_run: number; ad
   return { addr_zero_run: best, addr_vanity: best >= 8 };
 }
 
-function featureMap(i: SurvivalInput): Record<string, number> {
+export function featureMap(i: SurvivalInput): Record<string, number> {
   const liq = Number(i.liq_usd ?? 0) || 0;
   const fp = addressFingerprint(i.address);
   const holders = i.holders;

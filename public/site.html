@@ -250,7 +250,7 @@ footer a:hover{color:var(--ink)}
               <span class="pill" id="r-conf"></span>
             </div>
             <div class="grid3">
-              <div class="cell"><div class="k">Survives 6h</div><div class="n" id="r-surv">–</div><div class="s" id="r-surv-s"></div></div>
+              <div class="cell"><div class="k">Rug risk 6h</div><div class="n" id="r-surv">–</div><div class="s" id="r-surv-s"></div></div>
               <div class="cell"><div class="k">Volume</div><div class="n" id="r-vol">–</div><div class="s" id="r-vol-s"></div></div>
               <div class="cell"><div class="k">Liquidity</div><div class="n" id="r-liq">–</div><div class="s" id="r-liq-s"></div></div>
             </div>
@@ -278,7 +278,7 @@ footer a:hover{color:var(--ink)}
               <span id="p-bar-b" style="background:var(--avoid);width:0;opacity:.75"></span>
             </div>
             <div class="legend"><span><b style="background:var(--clear)"></b>flagged in advance</span><span><b style="background:var(--avoid)"></b>missed, and named publicly</span></div>
-            <p class="para">Out of <span id="p-graded">1,296</span> graded calls, <span id="p-fa">111</span> were false alarms. The survival model behind the headline number scores 0.95 AUC on walk-forward validation, against 0.55 for the hand-tuned scorer it replaced.</p>
+            <p class="para">Out of <span id="p-graded">1,296</span> graded calls, <span id="p-fa">111</span> were false alarms. Re-tested out of time on 1,006 launches it never saw: when it says <b>avoid</b>, <b>94%</b> of those tokens rugged within six hours. It never calls a fresh launch safe, because most of them rug.</p>
             <a class="link" href="/accuracy">Read every miss <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -448,8 +448,15 @@ const { verdict, survival, why } = await res.json();</span></pre>
     $("r-conf").className = "pill " + cls; $("r-conf").textContent = (d.confidence || "") + " confidence";
 
     const sv = d.survival;
-    $("r-surv").textContent = sv && sv.p_survive != null ? Math.round(sv.p_survive * 100) + "%" : "–";
-    $("r-surv-s").textContent = sv && sv.observed_at_this_confidence ? `${sv.observed_at_this_confidence.survived_pct}% of ${sv.observed_at_this_confidence.n} similar did` : "";
+    if (sv && sv.applicable === false) {
+      $("r-surv").textContent = "Established";
+      $("r-surv-s").textContent = "judged on sell sim + taxes";
+    } else {
+      // Rug risk, stated as what happened to similar launches, never as a "safe" percentage.
+      const o = sv && sv.observed_at_this_confidence;
+      $("r-surv").textContent = o ? o.rugged_pct + "% rugged" : "–";
+      $("r-surv-s").textContent = o ? `of ${o.n} similar launches in 6h` : (sv && sv.note ? "unverified" : "");
+    }
 
     const va = d.volume_authenticity;
     const vmap = { organic: "Organic", suspicious: "Concentrated", likely_wash: "Likely fake", insufficient_data: "Thin", not_checked: "Unchecked" };

@@ -44,6 +44,7 @@ import { serve } from "./crypto.js";
 import { priceToUsd } from "./stats.js";
 import { solanaSafetyReport, SOL_ADDR } from "./solsafety.js";
 import { verdictHonesty } from "./calib-cache.js";
+import { freshRugP, observedFor, MODEL_V2_META, isEstablished, AVOID_AT } from "./rugcal.js";
 import { survival } from "./survival.js";
 import { price } from "./prices.js";
 
@@ -597,10 +598,57 @@ export async function safetyReport(chainKey: string, address: string) {
   // Derived from the COHORT, not from surv.p_rug directly. The cohort already applies the
   // degraded-input guard, so a token whose liquidity we could not fetch can never come back "ok"
   // here — reading the raw probability would route straight around that.
-  if (!hardTrap && !scam) {
-    verdict = surv.cohort === "doomed" ? "danger" : surv.cohort === "resilient" ? "ok" : "warning";
-    risk = Math.round(surv.p_rug * 100);
+  // ── REBUILT 2026-11-30 (rugcal.ts): honest out-of-time test, one row per token. ──
+  // Established tokens are outside the population the model was fit on, so they are judged on the
+  // contract facts that matter. Fresh launches get "danger" only in the band that actually rugged
+  // ~94% out of time, otherwise "warning" with the measured base rate: never a confident "ok".
+  const holderCount = Number(t?.holder_count) || null;
+  const established = isEstablished({ ageDays: dexAgeDays ?? null, holders: holderCount, liqUsd: dexLiq ?? null, trusted: trusted === true });
+  const maxTax = Math.max(Number(hp?.buy_tax ?? gpBuyTax ?? 0) || 0, Number(hp?.sell_tax ?? gpSellTax ?? 0) || 0);
+  const survInput = {
+    liq_usd: dexLiq, green_flags: greenFlags.length, red_flags: redFlags.length, sources: sources.length,
+    renounced: greenFlags.includes("ownership renounced"), verified: flag(t?.is_open_source), mintable: flag(t?.is_mintable),
+    proxy: flag(t?.is_proxy), creator_prior_honeypot: flag(t?.honeypot_with_same_creator), hp_honeypot: hp?.is_honeypot ?? null,
+    needs_review: needsReview, buy_tax: hp?.buy_tax ?? gpBuyTax, sell_tax: hp?.sell_tax ?? gpSellTax, holders: holderCount,
+    lp_locked: lpLocked, address: addr, liq_stale_minutes: dex?.staleMinutes ?? null,
+  };
+  let read: any;
+  if (established) {
+    read = {
+      applicable: false,
+      population: "established",
+      reason: "established token (30+ days old with deep liquidity or 5k+ holders, or on a vetted list): outside the fresh-launch population the rug model was trained on, so no rug probability is claimed; judged on its sell simulation and taxes",
+      horizon_hours: 6, p_rug: null, p_survive: null, observed_at_this_confidence: null, model: MODEL_V2_META,
+    };
+    if (!hardTrap && !scam) {
+      verdict = maxTax > 10 ? "warning" : "ok";
+      risk = maxTax > 10 ? 40 : 10;
+      if (maxTax > 10) redFlags.push(`trading tax ${maxTax}% on an established token`);
+    }
+  } else {
+    const liqKnown = dexLiq != null && Number.isFinite(Number(dexLiq));
+    const p = liqKnown ? freshRugP(survInput as any) : null;
+    read = {
+      applicable: true,
+      population: "fresh launch",
+      horizon_hours: 6,
+      p_rug: p,
+      p_survive: p != null ? Math.round((1 - p) * 1000) / 1000 : null,
+      observed_at_this_confidence: p != null ? observedFor(p) : null,
+      base_rate_pct: MODEL_V2_META.base_rug_rate_pct,
+      note: p == null
+        ? "liquidity could not be fetched, so no probability is given; treat as unverified"
+        : p >= AVOID_AT
+          ? "in the band where tokens actually rugged ~94% of the time on our out-of-time test"
+          : `not in the confident-rug band, which is NOT a safety rating: about ${MODEL_V2_META.base_rug_rate_pct}% of fresh Base launches we graded rugged within 6h`,
+      model: MODEL_V2_META,
+    };
+    if (!hardTrap && !scam) {
+      verdict = p != null && p >= AVOID_AT ? "danger" : "warning";
+      risk = p != null ? Math.round(p * 100) : 60;
+    }
   }
+  void surv; // the previous model is still computed for its drivers; it no longer sets the verdict
 
   return {
     chain: chainKey,
@@ -611,7 +659,10 @@ export async function safetyReport(chainKey: string, address: string) {
     // The calibrated read: a probability with a horizon and a published hit rate behind it, rather
     // than a points total. `observed_at_this_confidence` is what actually happened to the tokens we
     // scored in this same band, measured walk-forward.
-    survival: surv,
+    survival: read,
+    // The previous model's read, kept for transparency while the new one beds in. It scored AUC
+    // 0.624 out of time and its "safe" band rugged 43.6%: do not rely on it.
+    survival_previous_model: { p_rug: surv.p_rug, cohort: surv.cohort, drivers: surv.drivers },
     confidence,
     needs_review: needsReview, // static and dynamic methods disagree — don't trust a clean read
     red_flags: redFlags,
@@ -672,7 +723,7 @@ safetyRouter.get("/onchain/safety", (req: Request, res: Response) => {
 export const safetyRoutes = {
   "GET /onchain/safety": {
     accepts: [{ scheme: "exact", price: PRICE_SAFETY, network: NETWORK, payTo: getReceiveAddress() }],
-    description: "Calibrated P(pool survives 6h) from a model fit on 1,022 of our own graded outcomes (walk-forward AUC 0.954), fused with static analysis (GoPlus) and a LIVE buy/sell simulation (Honeypot.is). Encodes the measured inversion of the standard rug heuristics on Base — see /model.",
+    description: "Rug and honeypot read fusing static analysis (GoPlus), a LIVE buy/sell simulation (Honeypot.is) and a rug model fit on 3,353 graded launches. Tested out of time on 1,006 tokens it never saw: when it puts a fresh launch in its avoid band, 94% of those rugged within 6h. It never calls a fresh launch safe (about 56% rug); established tokens are judged on their sell simulation and taxes. See /model.",
     mimeType: "application/json",
   },
 };
