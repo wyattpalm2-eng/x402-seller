@@ -60,6 +60,11 @@ export const MODEL_V2_META = {
 /** Old, deep, widely held, or vetted: outside the population the model was trained on. */
 export function isEstablished(x: { ageDays: number | null; holders: number | null; liqUsd: number | null; trusted: boolean }): boolean {
   if (x.trusted) return true;
+  // 20k+ holders is decisive on its own: of the 50 unique tokens in the ledger with that many, 4%
+  // rugged, against 55.8% for the ledger overall. It also comes from GoPlus, so it still works when
+  // DexScreener (age, liquidity) is rate-limiting us, which right after a restart made AERO read as
+  // a "fresh launch" on 2026-11-30.
+  if ((x.holders ?? 0) >= 20_000) return true;
   const old = (x.ageDays ?? 0) >= 30;
   return old && ((x.holders ?? 0) >= 5000 || (x.liqUsd ?? 0) >= 250_000);
 }
