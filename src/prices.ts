@@ -33,6 +33,7 @@ export const DEFAULT_PRICES = {
   PRICE_BRIEFS: "$0.005",
   // token judgment
   PRICE_VET: "$0.02",
+  PRICE_VERDICT: "$0.01",
   PRICE_ONCHAIN_SAFETY: "$0.05",
   PRICE_SCREEN: "$0.05",
   PRICE_TOKEN_WASH: "$0.03",

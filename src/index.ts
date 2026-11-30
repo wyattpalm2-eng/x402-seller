@@ -23,7 +23,7 @@ import { cryptoRouter, cryptoRoutes, cryptoCatalog, validateOnchain } from "./cr
 import { safetyRouter, safetyRoutes, safetyCatalog, validateSafety } from "./safety.js";
 import { derivsRouter, derivsRoutes, derivsCatalog, validateDerivs } from "./derivs.js";
 import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./screen.js";
-import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateBrief, vetToken } from "./composites.js";
+import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
 import { weatherRouter, weatherRoutes, weatherCatalog, validateWeather, gateConsensus } from "./ported/weather-consensus.js";
@@ -833,6 +833,7 @@ app.use((req, res, next) => {
   else if (req.path === "/derivs") err = validateDerivs(q);
   else if (req.path === "/screen") err = validateScreen(q);
   else if (req.path === "/vet") err = validateVet(q);
+  else if (req.path === "/verdict") err = validateVerdict(q);
   else if (req.path === "/brief") err = validateBrief(q);
   else if (req.path === "/alpha/launches") err = validateAlpha(q);
   else if (req.path === "/weather/consensus") err = validateWeather(q);

@@ -1,0 +1,839 @@
+{
+ "measured_at": "2026-11-30T23:44:42.956Z",
+ "niches": [
+  {
+   "niche": "other",
+   "usdc_48h": 8762.38,
+   "repeat_buyers": 1239,
+   "sellers_paid": 509,
+   "sellers_with_3plus_repeat": 15,
+   "median_price_of_earners": 0.02,
+   "top": [
+    {
+     "pay": "0x7284d41b5b852f2bd4c99bdf95043d84452d299c",
+     "host": "ax1-new.vercel.app",
+     "payments": 268672,
+     "usdc": 4946.1275,
+     "buyers": 717,
+     "repeat": 684,
+     "price": 0.02,
+     "niche": "other",
+     "samples": [
+      "$0.02 https://ax1-new.vercel.app/api/dashboard/q-verdict/resource — ",
+      "$0.02 https://console.ax1.vc/api/dashboard/q-verdict/resource — "
+     ]
+    },
+    {
+     "pay": "0x8b29dabd6fbb5a09dacbc7978eaed66a8540721d",
+     "host": "x402.clashofcoins.com",
+     "payments": 11241,
+     "usdc": 224.5445,
+     "buyers": 364,
+     "repeat": 352,
+     "price": 0.02,
+     "niche": "other",
+     "samples": [
+      "$0.02 https://x402.clashofcoins.com/shop/x402/buy — ",
+      "$0.001 https://x402.clashofcoins.com/x402/cheap-health — "
+     ]
+    },
+    {
+     "pay": "0xce48d4c2914c9e22a920883622cc04b1f6a5856c",
+     "host": "proxy.aproxpay.com",
+     "payments": 646,
+     "usdc": 32.206,
+     "buyers": 48,
+     "repeat": 40,
+     "price": 0.15,
+     "niche": "other",
+     "samples": [
+      "$0.05 https://proxy.aproxpay.com/v1/session — ",
+      "$0.003 https://proxy.aproxpay.com/v1/proxy — ",
+      "$0.5 https://proxy.aproxpay.com/v1/session/heavy — "
+     ]
+    },
+    {
+     "pay": "0x6d6e695b09861467c7d462f5aaf31cf3540b9192",
+     "host": "api.exa.ai",
+     "payments": 1516,
+     "usdc": 10.355,
+     "buyers": 37,
+     "repeat": 24,
+     "price": 0.007,
+     "niche": "other",
+     "samples": [
+      "$0.007 https://api.exa.ai/search — ",
+      "$0.001 https://api.exa.ai/contents — ",
+      "$0.007 https://api.aidress.ai/pay/agent_exa_ai — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "image_video_audio",
+   "usdc_48h": 478.38,
+   "repeat_buyers": 167,
+   "sellers_paid": 58,
+   "sellers_with_3plus_repeat": 15,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0xe9030014f5dae217d0a152f02a043567b16c1abf",
+     "host": "blockrun.ai",
+     "payments": 3357,
+     "usdc": 232.7967,
+     "buyers": 68,
+     "repeat": 35,
+     "price": 0.006,
+     "niche": "image_video_audio",
+     "samples": [
+      "$0.002 https://blockrun.ai/api/v1/chat/completions — ",
+      "$0.011 https://blockrun.ai/api/v1/exa/answer — ",
+      "$0.011 https://blockrun.ai/api/v1/messages — "
+     ]
+    },
+    {
+     "pay": "0x325bdf6f7efab24a2210c48c1b64cab2eae1d430",
+     "host": "stableenrich.dev",
+     "payments": 2027,
+     "usdc": 53.5758,
+     "buyers": 54,
+     "repeat": 31,
+     "price": 0.05,
+     "niche": "image_video_audio",
+     "samples": [
+      "$0.15 https://stableenrich.dev/api/fullenrich/people-search — ",
+      "$0.01 https://stableenrich.dev/api/exa/search — ",
+      "$0.28 https://stableenrich.dev/api/pdl/people-enrich — "
+     ]
+    },
+    {
+     "pay": "0xabf4fabd7c416fb67202e5f9002389fc75e2a9d0",
+     "host": "agent402.tools",
+     "payments": 836,
+     "usdc": 5.5057,
+     "buyers": 34,
+     "repeat": 13,
+     "price": 0.003,
+     "niche": "image_video_audio",
+     "samples": [
+      "$0.005 https://agent402.tools/api/demand-radar — ",
+      "$0.002 https://agent402.tools/api/perp-funding — ",
+      "$0.03 https://agent402.tools/api/onchain-sql — "
+     ]
+    },
+    {
+     "pay": "0x9fb365e4e9385e2a39febad70368267e6f571d9a",
+     "host": "win.oneshotagent.com",
+     "payments": 1613,
+     "usdc": 28.9998,
+     "buyers": 14,
+     "repeat": 9,
+     "price": 0.005,
+     "niche": "image_video_audio",
+     "samples": [
+      "$0.001 https://win.oneshotagent.com/v1/tools/search — ",
+      "$0.002 https://win.oneshotagent.com/v1/tools/web-read — ",
+      "$0.005 https://win.oneshotagent.com/v1/tools/lookup/company-profile — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "wallet_onchain",
+   "usdc_48h": 516.22,
+   "repeat_buyers": 153,
+   "sellers_paid": 81,
+   "sellers_with_3plus_repeat": 9,
+   "median_price_of_earners": 0.005,
+   "top": [
+    {
+     "pay": "0x40a8cdd6a10ec1a8cb3dfb2834675e7a2cf4ad8b",
+     "host": "api.loyalspark.online",
+     "payments": 438,
+     "usdc": 2.0621,
+     "buyers": 75,
+     "repeat": 65,
+     "price": 0.001,
+     "niche": "wallet_onchain",
+     "samples": [
+      "$0.001 https://api.loyalspark.online/x402-gateway/recipient-api/balance — Get a recipient wallet's balance for a specific loyalty token on Base. Loyal Spark: loyalt",
+      "$0.001 https://api.loyalspark.online/x402-gateway/recipient-api/rewards — Browse available loyalty rewards that a customer can redeem with tokens. Loyal Spark: loya",
+      "$0.001 https://api.loyalspark.online/x402-gateway/recipient-api/workflow/reward-status — Check whether a customer has enough tokens and eligibility to redeem a reward. Loyal Spark"
+     ]
+    },
+    {
+     "pay": "0x1f81da453901d15296c1710af83e0bc0371d39f1",
+     "host": "x402.glassnode.com",
+     "payments": 266,
+     "usdc": 13.06,
+     "buyers": 26,
+     "repeat": 18,
+     "price": 0.05,
+     "niche": "wallet_onchain",
+     "samples": [
+      "$0.05 https://x402.glassnode.com/v1/metrics/market/mvrv — ",
+      "$0.05 https://x402.glassnode.com/v1/metrics/transactions/transfers_volume_exchanges_net — ",
+      "$0.01 https://x402.glassnode.com/v1/metadata/metrics — "
+     ]
+    },
+    {
+     "pay": "0x589a2314a2e05f45e40c4823da3ba58d421db3d8",
+     "host": "www.api-xpay.com",
+     "payments": 95112,
+     "usdc": 474.7284,
+     "buyers": 22,
+     "repeat": 11,
+     "price": 0.005,
+     "niche": "wallet_onchain",
+     "samples": [
+      "$0.005 https://www.api-xpay.com/x402/quote — ",
+      "$0.005 https://www.api-xpay.com/x402/ping — ",
+      "$0.005 https://www.api-xpay.com/x402/time — "
+     ]
+    },
+    {
+     "pay": "0x2ec4545f96a24876764bf2b04d54e66a1351be71",
+     "host": "www.x402scan.com",
+     "payments": 161,
+     "usdc": 1.65,
+     "buyers": 12,
+     "repeat": 9,
+     "price": 0.01,
+     "niche": "wallet_onchain",
+     "samples": [
+      "$0.01 https://www.x402scan.com/api/x402/merchants — ",
+      "$0.01 https://www.x402scan.com/api/x402/facilitators/stats — ",
+      "$0.02 https://www.x402scan.com/api/x402/resources/search — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "ai_models",
+   "usdc_48h": 79.38,
+   "repeat_buyers": 129,
+   "sellers_paid": 85,
+   "sellers_with_3plus_repeat": 10,
+   "median_price_of_earners": 0.005,
+   "top": [
+    {
+     "pay": "0xf732ea490c5766071785a2310523f7fa2cebb829",
+     "host": "agent.pocket.network",
+     "payments": 8029,
+     "usdc": 40.145,
+     "buyers": 60,
+     "repeat": 49,
+     "price": 0.005,
+     "niche": "ai_models",
+     "samples": [
+      "$0.005 https://agent.pocket.network/v1/agentsearch-web-search-v1 — ",
+      "$0.005 https://agent.pocket.network/v1/table-extraction — ",
+      "$0.005 https://agent.pocket.network/v1/meadow — "
+     ]
+    },
+    {
+     "pay": "0xc751344ee09b5159160173f77d4a1169bcd386a1",
+     "host": "glim.sh",
+     "payments": 636,
+     "usdc": 3.522,
+     "buyers": 21,
+     "repeat": 16,
+     "price": 0.004,
+     "niche": "ai_models",
+     "samples": [
+      "$0.005 https://glim.sh/api/v1/twitter/search — ",
+      "$0.005 https://glim.sh/api/v1/twitter/tweets/search — ",
+      "$0.01 https://glim.sh/api/v1/reddit/search — "
+     ]
+    },
+    {
+     "pay": "0xd5ba9711a3d052846a3695c70e7fcb8b3168fe7d",
+     "host": "api.losbeto.xyz",
+     "payments": 338,
+     "usdc": 15.3648,
+     "buyers": 8,
+     "repeat": 5,
+     "price": 0.01,
+     "niche": "ai_models",
+     "samples": [
+      "$0.001 https://api.losbeto.xyz/chain-block — ",
+      "$0.001 https://api.losbeto.xyz/gas-price — ",
+      "$0.001 https://api.losbeto.xyz/ping402 — "
+     ]
+    },
+    {
+     "pay": "0x7dd5be069f2d2ead75ec7c3423b116ff043c2629",
+     "host": "x402engine.app",
+     "payments": 132,
+     "usdc": 2.4169,
+     "buyers": 7,
+     "repeat": 5,
+     "price": 0.002613,
+     "niche": "ai_models",
+     "samples": [
+      "$0.02 https://x402engine.app/api/tts/elevenlabs — ",
+      "$0.001 https://x402engine.app/api/crypto/price — ",
+      "$0.002613 https://x402engine.app/api/llm/llama — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "people_company_data",
+   "usdc_48h": 92.4,
+   "repeat_buyers": 84,
+   "sellers_paid": 89,
+   "sellers_with_3plus_repeat": 7,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0x93053f1e7a5efeda532fe69cbbe43cbec3a0f13f",
+     "host": "api.nansen.ai",
+     "payments": 416,
+     "usdc": 9.38,
+     "buyers": 32,
+     "repeat": 19,
+     "price": 0.01,
+     "niche": "people_company_data",
+     "samples": [
+      "$0.01 https://api.nansen.ai/api/v1/profiler/address/current-balance — ",
+      "$0.01 https://api.nansen.ai/api/v1/tgm/who-bought-sold — ",
+      "$0.01 https://api.nansen.ai/api/v1/token-screener — "
+     ]
+    },
+    {
+     "pay": "0xade02dff58b0316f04cd59806e3fdb4690fe89ab",
+     "host": "stable-deepline.dev",
+     "payments": 232,
+     "usdc": 17.89,
+     "buyers": 4,
+     "repeat": 4,
+     "price": 0.1,
+     "niche": "people_company_data",
+     "samples": [
+      "$0.1 https://stable-deepline.dev/api/company/enrich — "
+     ]
+    },
+    {
+     "pay": "0xd5f8481d8f25d3966d2010dbf9b47ffbdf745a9e",
+     "host": "x402.asterpay.io",
+     "payments": 101,
+     "usdc": 1.902,
+     "buyers": 5,
+     "repeat": 4,
+     "price": 0.015,
+     "niche": "people_company_data",
+     "samples": [
+      "$0.015 https://x402.asterpay.io/v1/agent/deep-analysis/:address — Deep KYA Trust Score analysis for any AI agent or wallet. Returns 7-component trust score ",
+      "$0.015 https://x402.asterpay.io/v1/crypto/wallet-score/:address — Get reputation score for any blockchain wallet address",
+      "$0.02 https://x402.asterpay.io/v1/crypto/token-analysis/:address — Token safety report for an ERC-20 on Base or Ethereum (same engine as /v2/x402/crypto/toke"
+     ]
+    },
+    {
+     "pay": "0x6e007731870ede419cfb31889cd5c4493cecb04c",
+     "host": "blockrun.ai",
+     "payments": 128,
+     "usdc": 1.088,
+     "buyers": 24,
+     "repeat": 4,
+     "price": 0.0085,
+     "niche": "people_company_data",
+     "samples": [
+      "$0.0085 https://blockrun.ai/api/v1/pm/polymarket/markets — ",
+      "$0.0085 https://blockrun.ai/api/v1/pm/kalshi/markets — ",
+      "$0.0085 https://blockrun.ai/api/v1/pm/polymarket/trades — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "security_trust",
+   "usdc_48h": 40.55,
+   "repeat_buyers": 70,
+   "sellers_paid": 124,
+   "sellers_with_3plus_repeat": 6,
+   "median_price_of_earners": 0.005,
+   "top": [
+    {
+     "pay": "0x2880edfff13100677bf97a3cbdf3bc34771c4e5e",
+     "host": "energy.halowerk.com",
+     "payments": 1458,
+     "usdc": 5.8307,
+     "buyers": 14,
+     "repeat": 9,
+     "price": 0.003,
+     "niche": "security_trust",
+     "samples": [
+      "$0.001 https://energy.halowerk.com/demo/paid-sample — ",
+      "$0.001 https://fetch.halowerk.com/extract — ",
+      "$0.008 https://landvergleich.halowerk.com/v1/worldcover-2020-2021-water-wetland-change — "
+     ]
+    },
+    {
+     "pay": "0x0e84ddedaae6a779c462c22a59f301ec31b6b808",
+     "host": "x402.ottoai.services",
+     "payments": 136,
+     "usdc": 0.435,
+     "buyers": 22,
+     "repeat": 8,
+     "price": 0.001,
+     "niche": "security_trust",
+     "samples": [
+      "$0.001 https://x402.ottoai.services/crypto-news — ",
+      "$0.001 https://api.aidress.ai/pay/agent_ottoai_crypto_news — ",
+      "$0.002 https://x402.ottoai.services/weather — "
+     ]
+    },
+    {
+     "pay": "0xe69c7ecf92e14307ccaa36ccc55c906ed4009d79",
+     "host": "johnny5-x402.johnny5builds.workers.dev",
+     "payments": 141,
+     "usdc": 2.535,
+     "buyers": 8,
+     "repeat": 7,
+     "price": 0.02,
+     "niche": "security_trust",
+     "samples": [
+      "$0.015 https://johnny5-x402.johnny5builds.workers.dev/v1/liquidity/:chain/:address — ",
+      "$0.02 https://johnny5-x402.johnny5builds.workers.dev/v1/holders/:chain/:address — ",
+      "$0.02 https://johnny5-x402.johnny5builds.workers.dev/v1/token-check/:chain/:address — "
+     ]
+    },
+    {
+     "pay": "0x5e709929a4ab69ec3a8811d03417869059bc4eb9",
+     "host": "api.craigmbrown.com",
+     "payments": 33,
+     "usdc": 3.7353,
+     "buyers": 6,
+     "repeat": 4,
+     "price": 0.02,
+     "niche": "security_trust",
+     "samples": [
+      "$0.02 https://api.craigmbrown.com/v1/services/research.topic-news-scanner — ",
+      "$0.01 https://api.craigmbrown.com/v1/services/reputation.lookup — ",
+      "$0.01 https://api.craigmbrown.com/v1/services/agent.trust-badge — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "web_search_scrape",
+   "usdc_48h": 36.39,
+   "repeat_buyers": 62,
+   "sellers_paid": 62,
+   "sellers_with_3plus_repeat": 7,
+   "median_price_of_earners": 0.00216,
+   "top": [
+    {
+     "pay": "0x754bd2a6799e766b1e2b9f1ae7fbdc0ced96ef13",
+     "host": "api.getanyapi.com",
+     "payments": 695,
+     "usdc": 1.5485,
+     "buyers": 6,
+     "repeat": 5,
+     "price": 0.00216,
+     "niche": "web_search_scrape",
+     "samples": [
+      "$0.00146 https://api.getanyapi.com/v1/run/twitter.search — AnyAPI twitter.search (X / Twitter Search). x402 price includes a $0.001 per-call settleme",
+      "$0.00159 https://api.getanyapi.com/v1/run/tiktok.search_keyword — AnyAPI tiktok.search_keyword (TikTok Keyword Search). x402 price includes a $0.001 per-cal",
+      "$0.0022 https://api.getanyapi.com/v1/run/linkedin.search_posts — AnyAPI linkedin.search_posts (LinkedIn Post Search). x402 price includes a $0.001 per-call"
+     ]
+    },
+    {
+     "pay": "0xb3f4de103f34b99f0da19b4f16d6b53a14c2194a",
+     "host": "seo.openverbs.com",
+     "payments": 67,
+     "usdc": 0.598,
+     "buyers": 9,
+     "repeat": 5,
+     "price": 0.002,
+     "niche": "web_search_scrape",
+     "samples": [
+      "$0.04 https://seo.openverbs.com/v1/keyword-overview — ",
+      "$0.001 https://crypto.openverbs.com/v1/price — ",
+      "$0.05 https://seo.openverbs.com/v1/ranked-keywords — "
+     ]
+    },
+    {
+     "pay": "0x4df66b6c140778fe0717880a7c6dde5ea53acdea",
+     "host": "api.kadec0.xyz",
+     "payments": 906,
+     "usdc": 21.65,
+     "buyers": 18,
+     "repeat": 4,
+     "price": 0.03,
+     "niche": "web_search_scrape",
+     "samples": [
+      "$0.02 https://api.kadec0.xyz/v1/token-price — ",
+      "$0.01 https://api.kadec0.xyz/v1/weather — ",
+      "$0.02 https://api.kadec0.xyz/v1/domain-info — "
+     ]
+    },
+    {
+     "pay": "0xb8491f953e6860d3b5840b73c60883ff099ceafa",
+     "host": "api.sitecheck-api.workers.dev",
+     "payments": 58,
+     "usdc": 0.154,
+     "buyers": 11,
+     "repeat": 4,
+     "price": 0.002,
+     "niche": "web_search_scrape",
+     "samples": [
+      "$0.002 https://api.sitecheck-api.workers.dev/api/fx — ",
+      "$0.002 https://api.healthtravel-api.workers.dev/api/travel/bringatrailer-auctions — ",
+      "$0.002 https://api.fadeandco.workers.dev/api/dev/pinnacle-odds — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "crypto_prices",
+   "usdc_48h": 16.38,
+   "repeat_buyers": 45,
+   "sellers_paid": 67,
+   "sellers_with_3plus_repeat": 3,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0x525f6ddce9af7a7179d7696aabfcd5fcd15a21e6",
+     "host": "agent.massive.com",
+     "payments": 179,
+     "usdc": 1.79,
+     "buyers": 16,
+     "repeat": 11,
+     "price": 0.01,
+     "niche": "crypto_prices",
+     "samples": [
+      "$0.01 https://agent.massive.com/v2/reference/news — ",
+      "$0.01 https://agent.massive.com/v2/snapshot/locale/us/markets/stocks/tickers — ",
+      "$0.01 https://agent.massive.com/v2/aggs/ticker/:stocksTicker/range/:multiplier/:timespan/:from/: — "
+     ]
+    },
+    {
+     "pay": "0xf444abc53f5e1e73caec7df64d147ddb119514a0",
+     "host": "api.orcatrace.dev",
+     "payments": 37,
+     "usdc": 0.74,
+     "buyers": 9,
+     "repeat": 6,
+     "price": 0.01,
+     "niche": "crypto_prices",
+     "samples": [
+      "$0.01 https://api.orcatrace.dev/v1/latest — ",
+      "$0.01 https://api.signalis.dev/v1/pulse/narratives — ",
+      "$0.01 https://api.gitbeacon.dev/v1/repos — "
+     ]
+    },
+    {
+     "pay": "0x3c5f3a6ce224bb89d72f5eb4232ecc27f67b3eea",
+     "host": "pro-api.coinmarketcap.com",
+     "payments": 34,
+     "usdc": 0.34,
+     "buyers": 6,
+     "repeat": 3,
+     "price": 0.01,
+     "niche": "crypto_prices",
+     "samples": [
+      "$0.01 https://pro-api.coinmarketcap.com/x402/v1/dex/search — ",
+      "$0.01 https://pro-api.coinmarketcap.com/x402/v3/cryptocurrency/quotes/latest — ",
+      "$0.01 https://pro-api.coinmarketcap.com/x402/v4/dex/pairs/quotes/latest — "
+     ]
+    },
+    {
+     "pay": "0xc141cbe4f4a9cabc3cc78159a9268a4e008922cd",
+     "host": "peerlytics.xyz",
+     "payments": 20,
+     "usdc": 3.415,
+     "buyers": 8,
+     "repeat": 2,
+     "price": 0.25,
+     "niche": "crypto_prices",
+     "samples": [
+      "$0.25 https://peerlytics.xyz/api/data/paid/liquidity-depth/2026-10.csv — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "weather_geo",
+   "usdc_48h": 32.09,
+   "repeat_buyers": 23,
+   "sellers_paid": 30,
+   "sellers_with_3plus_repeat": 2,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0xdd257723b86b4947483905cdacbbbc70facf2ec0",
+     "host": "stabletravel.dev",
+     "payments": 46,
+     "usdc": 0.754,
+     "buyers": 10,
+     "repeat": 4,
+     "price": 0.01,
+     "niche": "weather_geo",
+     "samples": [
+      "$0.02 https://stabletravel.dev/api/google-flights/search — ",
+      "$0.02 https://stabletravel.dev/api/seats-aero/search — ",
+      "$0.004 https://stabletravel.dev/api/flightaware/airports/KDEN/weather/observations — "
+     ]
+    },
+    {
+     "pay": "0x0550779cfbc832657a8bb46bac9f359a5ad038b8",
+     "host": "sat.ipintel.ai",
+     "payments": 12,
+     "usdc": 0.0855,
+     "buyers": 5,
+     "repeat": 3,
+     "price": 0.002,
+     "niche": "weather_geo",
+     "samples": [
+      "$0.0085 https://sat.ipintel.ai/satellite-observe — ",
+      "$0.001 https://tools.ipintel.ai/http-latency — ",
+      "$0.01 https://sat.ipintel.ai/location-risk — "
+     ]
+    },
+    {
+     "pay": "0x13e060adcc6f4b731da8382b333027b8b2bff707",
+     "host": "readx.sh",
+     "payments": 84,
+     "usdc": 0.84,
+     "buyers": 5,
+     "repeat": 2,
+     "price": 0.01,
+     "niche": "weather_geo",
+     "samples": [
+      "$0.01 https://readx.sh/api/search/tweets — ",
+      "$0.01 https://readx.sh/api/trends — ",
+      "$0.01 https://readx.sh/api/:name — "
+     ]
+    },
+    {
+     "pay": "0x51d577c8cbb8b3fb1ba0ce31c7923cc27a07f78b",
+     "host": "twitter.use.x402atlas.com",
+     "payments": 166,
+     "usdc": 0.83,
+     "buyers": 5,
+     "repeat": 2,
+     "price": 0.006,
+     "niche": "weather_geo",
+     "samples": [
+      "$0.005 https://twitter.use.x402atlas.com/search — ",
+      "$0.005 https://twitter.use.x402atlas.com/user-details — ",
+      "$0.005 https://twitter.use.x402atlas.com/user-replies — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "documents_files",
+   "usdc_48h": 8.92,
+   "repeat_buyers": 8,
+   "sellers_paid": 16,
+   "sellers_with_3plus_repeat": 1,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0x9dba414637c611a16bea6f0796bfcbcbdc410df8",
+     "host": "x402.twit.sh",
+     "payments": 869,
+     "usdc": 5.2015,
+     "buyers": 8,
+     "repeat": 4,
+     "price": 0.01,
+     "niche": "documents_files",
+     "samples": [
+      "$0.006 https://x402.twit.sh/tweets/search — ",
+      "$0.01 https://x402.twit.sh/tweets/user — ",
+      "$0.005 https://x402.twit.sh/users/by/username — "
+     ]
+    },
+    {
+     "pay": "0xb210f630bded86699916a4eebcea9185b0b00055",
+     "host": "proofprofile.it",
+     "payments": 33,
+     "usdc": 3.3,
+     "buyers": 2,
+     "repeat": 2,
+     "price": 0.1,
+     "niche": "documents_files",
+     "samples": [
+      "$0.1 https://proofprofile.it/v1/capsule/artist/:artist_id — ",
+      "$0.1 https://proofprofile.it/v1/capsule/track/:isrc — ",
+      "$0.1 https://proofprofile.it/proofit#verify_recording — "
+     ]
+    },
+    {
+     "pay": "0x655b2f6b516fa73c67a5362d224c60ea10e89e77",
+     "host": "kratos-multi-agent.netlify.app",
+     "payments": 6,
+     "usdc": 0.06,
+     "buyers": 1,
+     "repeat": 1,
+     "price": 0.01,
+     "niche": "documents_files",
+     "samples": [
+      "$0.02 https://kratos-multi-agent.netlify.app/api/translate — ",
+      "$0.01 https://kratos-multi-agent.netlify.app/api/token/check — ",
+      "$0.005 https://kratos-multi-agent.netlify.app/api/bible/verse — "
+     ]
+    },
+    {
+     "pay": "0x79e999e2f9d5417f2803f1d88602ab1ea4323881",
+     "host": "tiktok.palmyr.ai",
+     "payments": 5,
+     "usdc": 0.05,
+     "buyers": 1,
+     "repeat": 1,
+     "price": 0.01,
+     "niche": "documents_files",
+     "samples": [
+      "$0.001 https://tiktok.palmyr.ai/v1/accounts — ",
+      "$0.001 https://palmyr.ai/social/twitter/pool/mine — ",
+      "$0.2 https://palmyr.ai/phone/temp — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "social_news",
+   "usdc_48h": 2.74,
+   "repeat_buyers": 7,
+   "sellers_paid": 11,
+   "sellers_with_3plus_repeat": 2,
+   "median_price_of_earners": 0.01,
+   "top": [
+    {
+     "pay": "0xcb9b3f94387389e38ef2a7b3c0b851fb8325d7e9",
+     "host": "x402.botsmith.dev",
+     "payments": 27,
+     "usdc": 0.52,
+     "buyers": 7,
+     "repeat": 3,
+     "price": 0.01,
+     "niche": "social_news",
+     "samples": [
+      "$0.02 https://x402.botsmith.dev/x/search — ",
+      "$0.01 https://x402.botsmith.dev/x/timeline — ",
+      "$0.015 https://x402.botsmith.dev/x/user — "
+     ]
+    },
+    {
+     "pay": "0xcc69d619e6053f88a4845066518f465bd06fc96c",
+     "host": "gas.apitoll.cloud",
+     "payments": 14,
+     "usdc": 0.014,
+     "buyers": 5,
+     "repeat": 3,
+     "price": 0.001,
+     "niche": "social_news",
+     "samples": [
+      "$0.001 https://gas.apitoll.cloud/v1/base/gas — ",
+      "$0.001 https://news.apitoll.cloud/v1/cointelegraph/news — ",
+      "$0.001 https://evm-gas.apitoll.cloud/v1/evm/gas — "
+     ]
+    },
+    {
+     "pay": "0x054736a8b4ce226d9c12fbeccc9e0151f92a5b77",
+     "host": "api.kindnology.com",
+     "payments": 5,
+     "usdc": 2.15,
+     "buyers": 2,
+     "repeat": 1,
+     "price": 0.5,
+     "niche": "social_news",
+     "samples": [
+      "$0.002 https://api.kindnology.com/sit_down — ",
+      "$0.5 https://api.kindnology.com/news/triggers — ",
+      "$0.05 https://api.kindnology.com/drum — "
+     ]
+    },
+    {
+     "pay": "0x9ce92953d33237af061c6b1aa29c597c8656b547",
+     "host": "api.quorumz.com",
+     "payments": 5,
+     "usdc": 0.025,
+     "buyers": 4,
+     "repeat": 0,
+     "price": 0.01,
+     "niche": "social_news",
+     "samples": [
+      "$0.005 https://api.quorumz.com/api/agent/v1/articles/can_top_11681f4ea1ee4bf9 — ",
+      "$0.01 https://api.quorumz.com/api/agent/v1/quorums — ",
+      "$0.02 https://api.quorumz.com/api/agent/v1/events — "
+     ]
+    }
+   ]
+  },
+  {
+   "niche": "finance_stocks",
+   "usdc_48h": 1.71,
+   "repeat_buyers": 7,
+   "sellers_paid": 16,
+   "sellers_with_3plus_repeat": 0,
+   "median_price_of_earners": null,
+   "top": [
+    {
+     "pay": "0xe82ebef57fa5af958b8ecb6843d4327d314f59e3",
+     "host": "api.tickersfeed.net",
+     "payments": 68,
+     "usdc": 0.443,
+     "buyers": 5,
+     "repeat": 2,
+     "price": 0.002,
+     "niche": "finance_stocks",
+     "samples": [
+      "$0.001 https://api.tickersfeed.net/gas — ",
+      "$0.003 https://api.tickersfeed.net/stock/:symbol — ",
+      "$0.002 https://api.tickersfeed.net/crypto/market — "
+     ]
+    },
+    {
+     "pay": "0xee72b902af7466023595512e3359bb5bf312977c",
+     "host": "omniac.0000402.xyz",
+     "payments": 12,
+     "usdc": 0.0203,
+     "buyers": 4,
+     "repeat": 2,
+     "price": 0.02,
+     "niche": "finance_stocks",
+     "samples": [
+      "$0.01 https://omniac.0000402.xyz/ask — ",
+      "$0.03 https://stocks.0000402.xyz/v1/chat — ",
+      "$0.01 https://proxy.0000402.xyz/fetch — "
+     ]
+    },
+    {
+     "pay": "0x73ace32013985f715b5e00e5a341259cce17d220",
+     "host": "alpha402x.com",
+     "payments": 5,
+     "usdc": 0.85,
+     "buyers": 1,
+     "repeat": 1,
+     "price": 0.05,
+     "niche": "finance_stocks",
+     "samples": [
+      "$0.05 https://alpha402x.com/profiles/100x-floor — ",
+      "$0.05 https://alpha402x.com/10q-highlights/AAPL — ",
+      "$0.05 https://alpha402x.com/line-item-trajectory/AAPL/fy2023-fy2025 — "
+     ]
+    },
+    {
+     "pay": "0x8ebf296c6273760ed9604c428f7ec13255e46fb9",
+     "host": "solene-fa2010da.base44.app",
+     "payments": 5,
+     "usdc": 0.062,
+     "buyers": 3,
+     "repeat": 1,
+     "price": 0.02,
+     "niche": "finance_stocks",
+     "samples": [
+      "$0.02 https://solene-fa2010da.base44.app/functions/forensicsEquitySettlesafe — ",
+      "$0.02 https://solene-fa2010da.base44.app/functions/forensicsVerdict — ",
+      "$0.25 https://solene-fa2010da.base44.app/functions/forensicsMemo — "
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -67,6 +67,7 @@ const P = {
   liquidity: price("PRICE_ONCHAIN_LIQUIDITY"),
   derivs: price("PRICE_DERIVS"),
   vet: price("PRICE_VET"),
+  verdict: price("PRICE_VERDICT"),
   brief: price("PRICE_BRIEF"),
   screen: price("PRICE_SCREEN"),
   alpha: price("PRICE_ALPHA"),
@@ -318,6 +319,22 @@ export const ENDPOINTS: Endpoint[] = [
       token: { symbol: "SCAMCOIN" }, market: { price_usd: 0.0000041, liquidity_usd: 812000 },
       security: { risk_score: 40, needs_review: false, red_flags: ["high simulated sell tax 35%"], simulation: { is_honeypot: false, sell_tax_pct: 35 } },
       liquidity_trend: { verdict: "draining_fast", change_pct_1h: -31.4, window_minutes: 190 },
+    },
+  },
+  {
+    method: "GET", path: "/verdict", price: P.verdict,
+    description: "TOKEN VERDICT: a letter grade A-F and one honest sentence for any token on Base, other EVM chains or Solana. Same engine as /vet (live buy/sell simulation, contract checks, liquidity-drain trend, rug model tested out of time), reduced to the short answer: grade, one_liner, top 3 reasons, can_sell, sell tax, 6h rug probability for fresh launches, price/liquidity/volume.",
+    input: {
+      tokenAddress: { type: "string", required: true, example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631" },
+      chain: { type: "string", required: false, default: "base", enum: ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] },
+    },
+    output_example: {
+      grade: "A", one_liner: "AERO passes: it can be sold, taxes are normal, and liquidity is not draining.",
+      verdict: "clear", confidence: "high", reasons: ["no red flags across contract security, live simulation, and liquidity trend"],
+      token: { symbol: "AERO" }, chain: "base", can_sell: true, sell_tax_pct: 0,
+      rug_risk_6h: { applicable: false, reason: "established token" },
+      metrics: { price_usd: 0.71, liquidity_usd: 21500000, volume_24h: 9800000, change_24h_pct: -2.1 },
+      full_report: "/vet?chain=base&address=0x940181a94a35a4569e4529a3cdfb74e38fd98631",
     },
   },
   {

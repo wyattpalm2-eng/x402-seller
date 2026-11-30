@@ -42,6 +42,7 @@ const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${
 // The MCP catalog has advertised /vet at $0.05 since launch, so this also ends a real mismatch
 // between the quoted price and the charged one.
 export const PRICE_VET = price("PRICE_VET");
+export const PRICE_VERDICT = price("PRICE_VERDICT");
 export const PRICE_BRIEF = price("PRICE_BRIEF");
 
 const SYMBOL_RE = /^[A-Z0-9-]{1,12}$/;
@@ -49,6 +50,9 @@ const SYMBOL_RE = /^[A-Z0-9-]{1,12}$/;
 // ─── Pre-paywall validators (400 before charge) ─────────────────────────────
 export function validateVet(q: Record<string, any>): string | null {
   return validateSafety(q); // same contract: EVM chain allowlist + address required
+}
+export function validateVerdict(q: Record<string, any>): string | null {
+  return validateSafety({ ...q, address: q.tokenAddress ?? q.address });
 }
 export function validateBrief(q: Record<string, any>): string | null {
   const s = String(q.symbol ?? "BTC").toUpperCase().trim();
@@ -195,6 +199,68 @@ export async function vetToken(chainKey: string, address: string) {
   };
 }
 
+// ─── /verdict — the token verdict, graded ────────────────────────────────────
+// Research 2026-11-30 (data/demand_gaps.json): the top-earning x402 seller on Base sells a $0.02
+// "token verdict" (a grade plus a one-liner) and was paid by ~270 small wallets in a single hour.
+// Agents want the short answer. This is /vet's full engine reduced to a letter grade, one honest
+// sentence and the three reasons that drove it, at half that price. The grade is a fixed mapping
+// from /vet's evidence, never an opinion layered on top:
+//   F  avoid (honeypot, scam flag, draining liquidity, or a fresh launch in the band that rugged ~94%)
+//   D  caution on a fresh launch (more than half of fresh Base launches rugged within 6h)
+//   C  caution on an established token, or too little data to judge
+//   B  clear, but with a softer flag (e.g. mintable, LP unlocked) or part of the picture missing
+//   A  clear with full data and no flags at all
+export async function tokenVerdict(chainKey: string, address: string) {
+  const v: any = await vetToken(chainKey, address);
+  if (!v) return null;
+  const surv = v.survival ?? null;
+  const fresh = surv?.population === "fresh launch";
+  const p = typeof surv?.p_rug === "number" ? surv.p_rug : null;
+  const sym = v.token?.symbol ? `${v.token.symbol}` : "This token";
+  let grade: "A" | "B" | "C" | "D" | "F";
+  let oneLiner: string;
+  if (v.verdict === "avoid") {
+    grade = "F";
+    oneLiner = v.security?.simulation?.is_honeypot ? `${sym} is a honeypot: it can be bought but not sold.` :
+      fresh && p != null && p >= 0.7 ? `${sym} is a fresh launch in the band where ~94% of tokens rugged within 6 hours.` :
+      `${sym} fails the safety check: ${String(v.why?.[0] ?? "see reasons").replace(/^\w+: /, "")}.`;
+  } else if (v.verdict === "caution") {
+    grade = fresh ? "D" : "C";
+    const band = surv?.observed_at_this_confidence;
+    oneLiner = fresh
+      ? band?.rugged_pct != null
+        ? `${sym} is a fresh launch with no hard red flag yet, but ${Math.round(band.rugged_pct)}% of launches we scored like this rugged within 6 hours.`
+        : `${sym} is a fresh launch with no hard red flag yet, but more than half of fresh Base launches rugged within 6 hours.`
+      : `${sym} has a warning: ${String(v.why?.[0] ?? "part of the picture is missing").replace(/^\w+: /, "")}.`;
+  } else {
+    const notes = (v.why ?? []).filter((w: string) => !/^no red flags/.test(w)).map((w: string) => w.replace(/^\w+: /, ""));
+    grade = v.confidence === "high" && !notes.length ? "A" : "B";
+    oneLiner = v.confidence !== "high"
+      ? `${sym} shows no hard red flags, but part of the data was unavailable.`
+      : notes.length
+        ? `${sym} can be sold and taxes are normal, but note: ${notes.slice(0, 2).join("; ")}.`
+        : `${sym} passes: it can be sold, taxes are normal, and liquidity is not draining.`;
+  }
+  return {
+    grade,
+    one_liner: oneLiner,
+    verdict: v.verdict,
+    confidence: v.confidence,
+    reasons: (v.why ?? []).slice(0, 3),
+    token: v.token,
+    chain: v.chain,
+    address: v.address,
+    rug_risk_6h: fresh ? { p_rug: p != null ? Math.round(p * 1000) / 1000 : null, observed_at_this_confidence: surv?.observed_at_this_confidence ?? null } : { applicable: false, reason: "established token" },
+    metrics: v.market ? { price_usd: v.market.price_usd, liquidity_usd: v.market.liquidity_usd, volume_24h: v.market.volume_24h, change_24h_pct: v.market.change_24h_pct } : null,
+    can_sell: v.security?.simulation ? !v.security.simulation.is_honeypot : null,
+    sell_tax_pct: v.security?.simulation?.sell_tax_pct ?? null,
+    grading: "A clear with no flags, B clear with a soft flag or partial data, C caution (established), D caution (fresh launch), F avoid. Same engine as /vet; the full evidence is at /vet.",
+    full_report: `/vet?chain=${v.chain}&address=${v.address}`,
+    disclaimer: "Not financial advice.",
+    as_of: v.as_of,
+  };
+}
+
 // ─── /brief — one-call market regime read ───────────────────────────────────
 export async function marketBrief(symbol: string) {
   const sym = symbol.toUpperCase().trim();
@@ -249,6 +315,12 @@ compositesRouter.get("/vet", (req: Request, res: Response) => {
   return serve(res, "GET /vet", priceToUsd(PRICE_VET), address.slice(0, 12), () => vetToken(chain, address));
 });
 
+compositesRouter.get("/verdict", (req: Request, res: Response) => {
+  const chain = String(req.query.chain ?? "base").toLowerCase().trim();
+  const address = String(req.query.tokenAddress ?? req.query.address ?? "");
+  return serve(res, "GET /verdict", priceToUsd(PRICE_VERDICT), address.slice(0, 12), () => tokenVerdict(chain, address));
+});
+
 compositesRouter.get("/brief", (req: Request, res: Response) => {
   const symbol = String(req.query.symbol ?? "BTC");
   return serve(res, "GET /brief", priceToUsd(PRICE_BRIEF), symbol.toUpperCase().slice(0, 12), () => marketBrief(symbol));
@@ -265,6 +337,7 @@ function accept(price: string, description: string) {
 
 export const compositesRoutes = {
   "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go: clear / caution / avoid with reasons, from a live buy/sell simulation, contract analysis, liquidity-drain trend, wash-trading check and a rug model fit on 3,353 graded launches. When it says avoid on a fresh launch, 94% of those tokens rugged within 6h on an out-of-time test of 1,006 tokens it never saw. It never calls a fresh launch safe (about 56% of them rug), and judges established tokens on their sell simulation and taxes. See /model."),
+  "GET /verdict": accept(PRICE_VERDICT, "Token verdict: a letter grade (A to F) and a one-line answer for any Base, EVM or Solana token, from a live buy/sell simulation, contract checks, liquidity trend and a rug model tested out of time. Includes can_sell, sell tax, 6h rug probability for fresh launches, and price/liquidity/volume. Not financial advice."),
   "GET /brief": accept(PRICE_BRIEF, "One-call market regime brief: spot + funding/OI + sentiment → risk_on/risk_off verdict"),
 };
 
@@ -274,6 +347,12 @@ export const compositesCatalog = [
     price: PRICE_VET,
     params: "?chain=base&address=0x…",
     desc: "FLAGSHIP ANSWER — one-call token go/no-go: fuses market + composite rug score (static + live buy/sell simulation + serial-rugger) + our self-collected liquidity-drain trend → clear/caution/avoid with reasons. Replaces 4+ lookups and the reasoning to merge them.",
+  },
+  {
+    route: "GET /verdict",
+    price: PRICE_VERDICT,
+    params: "?tokenAddress=0x…&chain=base",
+    desc: "Token verdict: grade A–F + one line, from the same engine as /vet. Base, EVM chains and Solana.",
   },
   {
     route: "GET /brief",

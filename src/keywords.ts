@@ -12,6 +12,7 @@
  */
 export const LABELS: Record<string, string> = {
   "/vet": "Rug pull and honeypot check for any token (EVM + Solana).",
+  "/verdict": "Token verdict: grade A to F and a one-line answer (rug pull, honeypot, sell tax).",
   "/onchain/safety": "Honeypot detector and rug pull risk score.",
   "/screen": "Batch rug pull and honeypot check, up to 8 tokens.",
   "/token/wash/:address": "Wash trading detector: is this token's volume fake?",
