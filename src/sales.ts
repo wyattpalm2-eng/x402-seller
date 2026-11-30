@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { receiptsRaw } from "./stats.js";
+import { isSelfTestWallet, isSelfTestTx } from "./selftests.js";
 
 type Sale = { at: string; tx: string; block: number; payer: string; usdc: number };
 
@@ -22,6 +23,7 @@ function load(): Sale[] {
       .split(/\r?\n/)
       .filter((l) => l.trim())
       .map((l) => JSON.parse(l) as Sale)
+      .filter((s) => !isSelfTestWallet(s.payer) && !isSelfTestTx(s.tx)) // owner's Bazaar-listing tests
       .sort((a, b) => a.at.localeCompare(b.at));
   } catch {
     return [];
@@ -48,6 +50,7 @@ export function salesSummary() {
 export function salesByRoute() {
   const by: Record<string, { settled: number; failed: number; last_tx: string | null; last_at: string | null }> = {};
   for (const r of receiptsRaw()) {
+    if (isSelfTestTx(r.txHash)) continue; // owner's Bazaar-listing tests
     const b = (by[r.route] ??= { settled: 0, failed: 0, last_tx: null, last_at: null });
     if (r.success === true) { b.settled++; b.last_tx = r.txHash ? `https://basescan.org/tx/${r.txHash}` : null; b.last_at = r.at; }
     else if (r.success === false) b.failed++;

@@ -22,6 +22,7 @@ import { getReceiveAddress } from "./wallet.js";
 import { price } from "./prices.js";
 import { getIndex, rpc, type Seller, type RouteSample } from "./trust.js";
 import { blocksPerHour } from "./blocktime.js";
+import { isSelfTestWallet } from "./selftests.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 export const PRICE_X402_RECOMMEND = price("PRICE_X402_RECOMMEND");
@@ -67,6 +68,7 @@ export async function measure(): Promise<void> {
         if (v > 5) continue; // owner transfers, not x402 sales
         const to = "0x" + String(l.topics[2]).slice(-40);
         const from = "0x" + String(l.topics[1]).slice(-40);
+        if (isSelfTestWallet(from)) continue; // our own Bazaar-listing test buys are not customers
         const p = per.get(to) ?? { n: 0, usd: 0, payers: new Map() };
         p.n++; p.usd += v; p.payers.set(from, (p.payers.get(from) ?? 0) + 1);
         per.set(to, p);

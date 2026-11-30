@@ -1,0 +1,5 @@
+{
+  "note": "Our own settlement-test wallets and transactions. Coinbase's Bazaar lists a route only after that route's first CDP-settled payment, so each route was bought once by the owner on purpose. These are excluded from every sales count, buyer list, scoreboard rank and trust score. They are not revenue.",
+  "wallets": ["0xc5309155b0558d5f6fba2fe005b17413cdeaf6f4"],
+  "txs": []
+}

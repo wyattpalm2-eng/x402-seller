@@ -61,6 +61,11 @@ jobs:
           head = int(rpc("eth_blockNumber", []), 16) - 6  # a few blocks back: the RPCs lag each other
           start = head - WINDOW
 
+          # Our own Bazaar-listing test wallets: their payments are not sales (data/self_tests.json).
+          try:
+              SELF = {w.lower() for w in json.load(open("data/self_tests.json")).get("wallets", [])}
+          except Exception:
+              SELF = set()
           known = set()
           if os.path.exists(LEDGER):
               for line in open(LEDGER):
@@ -78,6 +83,7 @@ jobs:
               for l in logs:
                   tx = l["transactionHash"]
                   if tx.lower() in known: continue
+                  if ("0x" + l["topics"][1][-40:]).lower() in SELF: continue
                   blk = int(l["blockNumber"], 16)
                   ts = int(rpc("eth_getBlockByNumber", [hex(blk), False])["timestamp"], 16)
                   new.append({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)), "tx": tx, "block": blk,

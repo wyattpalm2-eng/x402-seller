@@ -26,6 +26,7 @@ import { cached, getJson } from "./data.js";
 import web from "./ported/lib/web.cjs";
 import { blocksPerHour } from "./blocktime.js";
 import { price } from "./prices.js";
+import { isSelfTestWallet } from "./selftests.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 export const PRICE_X402_CHECK = price("PRICE_X402_CHECK");
@@ -148,6 +149,7 @@ async function settlementHistory(payTo: string) {
       const v = parseInt(l.data, 16) / 1e6;
       if (v > 5) continue; // owner top-ups and transfers, not x402 sales
       const from = "0x" + String(l.topics[1]).slice(-40);
+      if (isSelfTestWallet(from)) continue; // our own Bazaar-listing test buys are not customers
       per.set(from, (per.get(from) ?? 0) + 1);
       n++; usd += v; lastBlock = Math.max(lastBlock, parseInt(l.blockNumber, 16));
     }
