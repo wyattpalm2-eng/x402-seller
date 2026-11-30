@@ -207,8 +207,19 @@ for (let i = CATALOG.length - 1; i >= 0; i--) if (RETIRED_PATHS.has(String(CATAL
 setCatalogPaths(CATALOG.map((e) => String(e.route).split(" ")[1]));
 
 // Plain-words label in front of every paid route's 402 description (see keywords.ts).
+// Coinbase's CDP facilitator rejects a payment whose resource description runs past ~500 characters
+// ("'paymentPayload' is invalid", verify 400): /vet and /x402/check went unpayable through CDP after
+// their descriptions grew to 535 and 528 characters (found 2026-11-30 by buying every route once).
+// The 402 copy is cut at the last sentence that fits; the full text stays in the discovery documents.
+const MAX_402_DESCRIPTION = 480;
+function fit402(d: string): string {
+  if (d.length <= MAX_402_DESCRIPTION) return d;
+  const cut = d.slice(0, MAX_402_DESCRIPTION);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "));
+  return end > 120 ? cut.slice(0, end + 1) : cut.slice(0, MAX_402_DESCRIPTION - 1) + "…";
+}
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
-  if (typeof rc?.description === "string") rc.description = labeled(key.split(" ")[1], rc.description);
+  if (typeof rc?.description === "string") rc.description = fit402(labeled(key.split(" ")[1], rc.description));
 }
 for (const ep of ENDPOINTS) {
   const rc = (routes as Record<string, any>)[`GET ${ep.path}`];

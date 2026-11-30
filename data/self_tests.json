@@ -1,5 +1,28 @@
 {
   "note": "Our own settlement-test wallets and transactions. Coinbase's Bazaar lists a route only after that route's first CDP-settled payment, so each route was bought once by the owner on purpose. These are excluded from every sales count, buyer list, scoreboard rank and trust score. They are not revenue.",
-  "wallets": ["0xc5309155b0558d5f6fba2fe005b17413cdeaf6f4"],
-  "txs": []
+  "wallets": [
+    "0xc5309155b0558d5f6fba2fe005b17413cdeaf6f4"
+  ],
+  "txs": [
+    "0x9d27b5a1655b9e28d3ef5b81b6896b6eba6701ae8ca15544cf94b272fcb34556",
+    "0xacad21910d3daba344a93177af61cacfd0ba5ceab8f9e84e59cca0bf551d7549",
+    "0xf1ebb3a913fde55ea53f80ca7b765cefeeb7df43ab913076b7773ffb0a47e51e",
+    "0x459c6ca72b519e5504532137269bd282ecbede1c52fb06e98a46b30b705aab86",
+    "0x2906b41172a80b7ba52940f4d63c820f7a77d1a9149c2c0b79c18f5820d96180",
+    "0x220b767ae84e81c8264c4e4031510dd0e8697b9e7803b244ac109ee8092618f2",
+    "0x5fbc9de978d2a112a579d4ae07055c5cbb8d35bd1e7413119a765aae1ab518c9",
+    "0x4eed6db62813cbce3ae7b96067e196e52f417e8c8aa94941260001159c7fdca5",
+    "0xbf44260878b67ee7926abb11222c6d9892a5179c36e980b622499e33c72be491",
+    "0x0c07851e2196dcef7a31578f88ffc80aaa8e2b93c8341adab2593e418c82f196",
+    "0xb9591ac18af4d9f71fe86bceae61b913fb55ac40b710bb331929d2a8906e291a",
+    "0x5a107341ef177aa30f70b7aa4852c2ab3a72928545f4d497b38d01c0ad47b154",
+    "0xf6628acd917c2ba21aad8188191c8461775b99c2944e9a6894990a57a2da0457",
+    "0xecfafa9f2d396932babb6ced94a3dd0b66f35e00b5aac9c1d1b2496bd8fc9954",
+    "0xd43c163a2970cdfc850e122753c8d175ea9e3926af933543d3bf3cf4240a78a2",
+    "0x623f6c6915d774b2e36977f6ffc59c5adbabd9dc1889002b8e3067d3f58593ce",
+    "0x826a057d364b30a0a596cb3bd7ce3618773ee3e29a877ab5547255b83a81a2a7",
+    "0x5b495d2915c7f2cb24e7fd964048bcf498f17000aac73ac34a3178d520dbe6ed",
+    "0xde68a4953531d9115f8cfa39db6498be91c8136db67955085503f4ff85dcc3e0",
+    "0x39f5a21d750f941a82abc3700a4bbeb7c52cf73725073d27c93a8fe9d5ef0239"
+  ]
 }
