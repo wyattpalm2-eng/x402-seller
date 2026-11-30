@@ -739,7 +739,18 @@ app.use((req, res, next) => {
   if (RETIRED_PATHS.has(req.path)) return void res.status(410).json({ error: "retired", detail: RETIRED_DETAIL });
   next();
 });
-app.use(paymentMiddleware(routes, resourceServer));
+// PayAI's directory, like Coinbase's Bazaar, lists a route only after a payment settles through
+// PayAI itself. With CDP first, PayAI never saw one after 2026-11-18 and listed just 5 routes.
+// A caller can send `x-settle-via: payai` to settle that call through the keyless facilitators
+// instead (same price, same pay-to wallet); scripts/list-in-bazaar.mts --via payai uses it once
+// per route. Every other call still settles through CDP.
+const keylessServer = CDP_ENABLED
+  ? new x402ResourceServer(FACILITATOR_URLS.map((url) => new HTTPFacilitatorClient({ url }))).register(NETWORK, new ExactEvmScheme())
+  : null;
+const paidViaDefault = paymentMiddleware(routes, resourceServer);
+const paidViaKeyless = keylessServer ? paymentMiddleware(routes, keylessServer) : paidViaDefault;
+app.use((req, res, next) =>
+  (String(req.get("x-settle-via") ?? "").toLowerCase() === "payai" ? paidViaKeyless : paidViaDefault)(req, res, next));
 
 // ─── SETTLEMENT RECEIPTS ─────────────────────────────────────────────────
 // The facilitator reports the settle outcome back to us in the `payment-response` header --

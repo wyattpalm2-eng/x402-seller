@@ -1,0 +1,42 @@
+name: scoreboard-snapshot
+
+# Measures the x402 seller scoreboard (48h of USDC payments to every Base seller in Coinbase's
+# Bazaar and PayAI) and commits data/scoreboard.json. The server loads it at boot and re-reads it
+# hourly, so /x402/leaderboard, /x402/recommend and the dashboard rank survive Render restarts.
+
+on:
+  schedule:
+    - cron: "17 */12 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scoreboard-snapshot
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Measure
+        env:
+          PAY_TO: "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df"
+          NETWORK: "eip155:8453"
+        run: npx tsx scripts/scoreboard-snapshot.mts
+      - name: Commit
+        run: |
+          git config user.name "scoreboard-bot"
+          git config user.email "actions@github.com"
+          git add data/scoreboard.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "chore(scoreboard): snapshot $(date -u +%FT%TZ)"
+          git pull --rebase && git push

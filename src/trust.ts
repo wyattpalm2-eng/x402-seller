@@ -94,6 +94,9 @@ async function buildIndex(): Promise<void> {
   if (sellers.size > 100) INDEX = { at: Date.now(), sellers, hosts };
 }
 
+/** Build the index now and wait for it (used by the scoreboard snapshot job). */
+export async function buildIndexNow() { ensureIndex(); await building; return INDEX; }
+
 function ensureIndex(): void {
   const stale = !INDEX || Date.now() - INDEX.at > 24 * 3600 * 1000;
   if (stale && !building) building = buildIndex().finally(() => { building = null; });

@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/list-in-bazaar.mts            # buy every route not yet in the Bazaar, cheapest first
  *   npx tsx scripts/list-in-bazaar.mts --dry-run  # show the plan, spend nothing
+ *   npx tsx scripts/list-in-bazaar.mts --via payai # same for PayAI's directory (settles via PayAI)
  *
  * The Bazaar indexes a route only after that route's first payment settles through Coinbase's CDP
  * facilitator, and our server routes settlement to CDP first. Each purchase is a real USDC transfer
@@ -21,6 +22,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = "https://x402-seller-m8nx.onrender.com";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const DRY = process.argv.includes("--dry-run");
+const PAYAI = process.argv.includes("payai");
+const ROUTES_KEY = PAYAI ? "payai_routes" : "routes";
 
 const pk = JSON.parse(fs.readFileSync(path.join(ROOT, "wallet.json"), "utf8")).privateKey as `0x${string}`;
 const account = privateKeyToAccount(pk);
@@ -31,21 +34,22 @@ async function usdc(addr: string): Promise<number> {
   return Number(BigInt((await r.json() as any).result)) / 1e6;
 }
 
-// Routes already in the Bazaar
+// Routes already in the directory
 const listed = new Set<string>();
+const DISCOVERY = PAYAI ? "https://facilitator.payai.network/discovery/resources" : "https://api.cdp.coinbase.com/platform/v2/x402/discovery/resources";
 for (let off = 0; off < 60_000; off += 1000) {
-  const j: any = await (await fetch(`https://api.cdp.coinbase.com/platform/v2/x402/discovery/resources?limit=1000&offset=${off}`)).json();
+  const j: any = await (await fetch(`${DISCOVERY}?limit=1000&offset=${off}`)).json();
   for (const it of j.items ?? []) {
     const url = typeof it.resource === "string" ? it.resource : it.resource?.url;
     if (String(url).startsWith(BASE)) listed.add(new URL(url).pathname.replace(/\/0x[0-9a-fA-F]{40}/g, "/{address}"));
   }
   if ((j.items ?? []).length < 1000) break;
 }
-console.log("already in Bazaar:", [...listed]);
+console.log(`already in ${PAYAI ? "PayAI" : "Bazaar"}:`, [...listed]);
 
 // Routes we already bought (the Bazaar can take a while to index them; never buy a route twice)
 const testsFile0 = path.join(ROOT, "data", "self_tests.json");
-const bought = new Set<string>(Object.keys(JSON.parse(fs.readFileSync(testsFile0, "utf8")).routes ?? {}));
+const bought = new Set<string>(Object.keys(JSON.parse(fs.readFileSync(testsFile0, "utf8"))[ROUTES_KEY] ?? {}));
 if (bought.size) console.log("already bought, waiting on Bazaar indexing:", [...bought]);
 
 // Build one valid call per route from the examples feed
@@ -76,7 +80,7 @@ const results: { route: string; status: number | string; tx?: string; network?: 
 for (const x of plan) {
   if (x.price > bal + 1e-9) { results.push({ route: x.template, status: "skipped: not enough in the burner" }); continue; }
   try {
-    const res = await payFetch(x.url, { method: "GET" });
+    const res = await payFetch(x.url, { method: "GET", headers: PAYAI ? { "x-settle-via": "payai" } : {} });
     const h = res.headers.get("payment-response") ?? res.headers.get("x-payment-response");
     const s: any = h ? decodePaymentResponseHeader(h) : null;
     await res.text();
@@ -84,7 +88,7 @@ for (const x of plan) {
     if (tx) {
       const t = JSON.parse(fs.readFileSync(testsFile, "utf8"));
       t.txs = [...new Set([...(t.txs ?? []), String(tx).toLowerCase()])];
-      t.routes = { ...(t.routes ?? {}), [x.template]: String(tx).toLowerCase() };
+      t[ROUTES_KEY] = { ...(t[ROUTES_KEY] ?? {}), [x.template]: String(tx).toLowerCase() };
       fs.writeFileSync(testsFile, JSON.stringify(t, null, 2) + "\n");
       bal -= x.price;
     }

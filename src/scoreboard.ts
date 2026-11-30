@@ -15,6 +15,9 @@
  * Honesty rules, same as bazaar.ts: our own services are ranked by the same evidence as everyone
  * else's and flagged as ours; a seller we could not measure is reported as unmeasured, not as zero.
  */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Router, type Request, type Response } from "express";
 import { serve } from "./crypto.js";
 import { priceToUsd } from "./stats.js";
@@ -38,6 +41,41 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Stat = { payments: number; usdc: number; buyers: number; repeat_buyers: number; giant: boolean };
 let BOARD: { at: number; window_hours: number; stats: Map<string, Stat>; measured: number; giants: number } | null = null;
 let refreshing = false;
+
+// ─── Durable board ───────────────────────────────────────────────────────────
+// Measuring takes ~20 minutes of public-RPC reads, and Render restarts on every push (several a
+// day), so an in-memory board rarely lived long enough to be served. A GitHub Action now measures
+// every 12h and commits data/scoreboard.json; the server loads it at boot and re-reads the
+// committed copy hourly. The server measures for itself only if that file is missing or stale.
+const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "scoreboard.json");
+const REMOTE = "https://raw.githubusercontent.com/wyattpalm2-eng/x402-seller/main/data/scoreboard.json";
+const STALE_MS = 36 * 3600 * 1000;
+
+/** Compact form: { wallet: [payments, usdc, buyers, repeat_buyers, giant 0|1] }. */
+export function boardToJson() {
+  if (!BOARD) return null;
+  const stats: Record<string, [number, number, number, number, number]> = {};
+  for (const [w, s] of BOARD.stats) stats[w] = [s.payments, s.usdc, s.buyers, s.repeat_buyers, s.giant ? 1 : 0];
+  return { measured_at: new Date(BOARD.at).toISOString(), window_hours: BOARD.window_hours, measured: BOARD.measured, giants: BOARD.giants, stats };
+}
+
+function adopt(j: any, from: string): boolean {
+  const at = Date.parse(j?.measured_at);
+  if (!Number.isFinite(at) || !j?.stats || (BOARD && BOARD.at >= at)) return false;
+  const stats = new Map<string, Stat>();
+  for (const [w, a] of Object.entries<any>(j.stats)) stats.set(w, { payments: a[0], usdc: a[1], buyers: a[2], repeat_buyers: a[3], giant: !!a[4] });
+  BOARD = { at, window_hours: j.window_hours, stats, measured: j.measured ?? stats.size, giants: j.giants ?? 0 };
+  console.log(`[scoreboard] loaded ${stats.size} sellers measured ${j.measured_at} from ${from}`);
+  return true;
+}
+
+function loadLocal() { try { adopt(JSON.parse(fs.readFileSync(FILE, "utf8")), "data/scoreboard.json"); } catch { /* no file yet */ } }
+async function loadRemote() {
+  try {
+    const r = await fetch(REMOTE, { signal: AbortSignal.timeout(20_000) });
+    if (r.ok) adopt(await r.json(), "GitHub");
+  } catch { /* try again next hour */ }
+}
 
 // ─── Measurement ─────────────────────────────────────────────────────────────
 export async function measure(): Promise<void> {
@@ -102,10 +140,13 @@ export async function measure(): Promise<void> {
 }
 
 export function startScoreboard(): void {
-  // The index builds ~3 minutes after boot; measure once it exists, then every 12 hours.
-  const tick = () => { if (getIndex() && (!BOARD || Date.now() - BOARD.at > 12 * 3600 * 1000)) void measure(); };
-  setTimeout(tick, 5 * 60 * 1000).unref?.();
-  setInterval(tick, 30 * 60 * 1000).unref?.();
+  loadLocal();
+  void loadRemote();
+  setInterval(() => void loadRemote(), 60 * 60 * 1000).unref?.();
+  // Fallback only: measure here if the committed board is missing or the Action has stalled.
+  const tick = () => { if (getIndex() && (!BOARD || Date.now() - BOARD.at > STALE_MS)) void measure(); };
+  setTimeout(tick, 10 * 60 * 1000).unref?.();
+  setInterval(tick, 60 * 60 * 1000).unref?.();
 }
 
 function trust(st: Stat | undefined): number {
@@ -219,7 +260,7 @@ export function ourStanding() {
 let LB: { at: number; body: unknown } | null = null;
 export function leaderboard() {
   const idx = getIndex();
-  if (!idx || !BOARD) return { status: "warming_up", detail: "the scoreboard builds in the first ~30 minutes after a restart; try again shortly", as_of: new Date().toISOString() };
+  if (!idx || !BOARD) return { status: "warming_up", detail: !BOARD ? "no scoreboard measured yet" : "the seller directory index loads ~3 minutes after a restart; try again shortly", as_of: new Date().toISOString() };
   if (LB && LB.at === BOARD.at) return LB.body;
   const rows = [...idx.sellers.entries()].map(([pay, s]) => ({ pay, s, st: BOARD!.stats.get(pay) })).filter((r) => r.st && (r.st.repeat_buyers > 0 || r.st.giant || r.st.buyers >= 3));
   const byRepeat = (a: any, b: any) => (b.st.giant ? 1 : 0) - (a.st.giant ? 1 : 0) || b.st.repeat_buyers - a.st.repeat_buyers || b.st.buyers - a.st.buyers || b.st.usdc - a.st.usdc;
