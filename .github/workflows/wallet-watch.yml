@@ -37,7 +37,9 @@ jobs:
           TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
           RPCS = ["https://base-rpc.publicnode.com", "https://mainnet.base.org"]
           LEDGER = "data/settled_sales.jsonl"
-          WINDOW = 108000  # 6h at Base's 0.2s blocks (18,000/h), rescanned every run; known txs are skipped
+          # 24h at Base's 0.2s blocks (18,000/h). GitHub runs this "*/15" schedule only every ~8-9 hours
+          # in practice, so a 6h window missed a sale on 2026-11-25. Known txs are skipped, so overlap is free.
+          WINDOW = 432000
           STEP = 45000  # public RPCs cap eth_getLogs at 50k blocks per call
           # No saved cursor on purpose: committing one every 15 minutes would redeploy Render every
           # 15 minutes. The job commits only when there is a real new payment.
