@@ -17,6 +17,7 @@ import { RETIRED_PATHS } from "./licensing.js";
 import { batchDiscovery } from "./batch.js";
 import { stableDiscovery } from "./stable.js";
 import { trustDiscovery } from "./trust.js";
+import { scoreboardDiscovery } from "./scoreboard.js";
 import { price } from "./prices.js";
 
 const NETWORK = process.env.NETWORK?.trim() || "eip155:84532";
@@ -147,6 +148,7 @@ export const ENDPOINTS: Endpoint[] = [
   ...batchDiscovery,
   ...stableDiscovery,
   trustDiscovery,
+  scoreboardDiscovery,
   {
     method: "GET", path: "/token/risk/{address}", price: P.tokenRisk,
     description: "ONE-CALL TOKEN RISK SCORE (0-100): fuses holder concentration from real Transfer logs, Sourcify verification, bytecode analysis, DexScreener liquidity/volume, and recent-recipient distribution into a single verdict (low/medium/high/critical). Replaces 5+ chained API calls -- RPC event scans, Sourcify fetch, bytecode download, DexScreener lookup, supply sampling -- plus the scoring logic to weigh them. Answers 'is this token safe to hold?' before an agent commits. Address validated pre-paywall (400, never a charge).",

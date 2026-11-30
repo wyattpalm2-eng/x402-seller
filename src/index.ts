@@ -62,6 +62,7 @@ import { startWarm } from "./warm.js";
 import { dashAuthed, loginPage, dashAuthRouter } from "./dashauth.js";
 import { trustRouter, trustRoutes, trustCatalog, validateTrust, startTrustIndex } from "./trust.js";
 import { RETIRED_PATHS, RETIRED_DETAIL } from "./licensing.js";
+import { scoreboardRouter, scoreboardRoutes, scoreboardCatalog, validateRecommend, startScoreboard, leaderboard } from "./scoreboard.js";
 import { batchRouter, batchRoutes, batchCatalog, validateBatch, coinbaseMarkets } from "./batch.js";
 import { price } from "./prices.js";
 
@@ -130,6 +131,7 @@ const CATALOG = [
   ...batchCatalog,
   ...stableCatalog,
   ...trustCatalog,
+  ...scoreboardCatalog,
   ...deployerReputationCatalog,
 ];
 
@@ -184,6 +186,7 @@ const routes = {
   ...batchRoutes,
   ...stableRoutes,
   ...trustRoutes,
+  ...scoreboardRoutes,
   ...deployerReputationRoutes,
 };
 
@@ -386,6 +389,8 @@ app.get("/catalog", freeRateLimit, (_req, res) =>
 app.get("/stats", freeRateLimit, (_req, res) => res.json(stats()));
 // Verified on-chain sales ledger. Survives restarts (committed file), unlike /stats.
 app.get("/sales", freeRateLimit, (_req, res) => res.json(salesLedger()));
+// FREE: x402 sellers ranked by repeat buyers (scoreboard.ts). A discovery magnet for the paid tools.
+app.get("/x402/leaderboard", freeRateLimit, (_req, res) => res.json(leaderboard()));
 // Raw settle receipts for the truth-snapshot workflow (route, tx hash, time; no buyer data).
 app.get("/sales/receipts/raw", freeRateLimit, (_req, res) => res.json({ rows: receiptsRaw() }));
 // THE WANT LIST: routes real external clients asked for and we do not have. Observed demand.
@@ -808,6 +813,7 @@ app.use((req, res, next) => {
   else if (req.path === "/watchlist" || req.path === "/briefs" || req.path === "/pulse" || req.path === "/movers") err = validateBatch(q, req.path);
   else if (req.path === "/depeg" || req.path === "/stablecoins/flows") err = validateStable(q, req.path);
   else if (req.path === "/x402/check") err = validateTrust(q);
+  else if (req.path === "/x402/recommend") err = validateRecommend(q);
   else if (req.path.startsWith("/vet/deployer/")) err = validateDeployerReputation(q, req.path);
   if (err) return void res.status(400).json({ error: "bad_request", detail: err });
   next();
@@ -834,6 +840,7 @@ app.use(washRouter);
 app.use(batchRouter);
 app.use(stableRouter);
 app.use(trustRouter);
+app.use(scoreboardRouter);
 app.use(deployerReputationRouter);
 
 // Paid handlers. These only run AFTER payment has settled.
@@ -939,6 +946,7 @@ app.listen(PORT, () => {
   startTruth(); // begin the truth engine (every endpoint grades itself — /truth/weather)
   startWarm(); // keep the homepage example tokens cached (warm.ts)
   startTrustIndex(); // daily index of every Base x402 seller for /x402/check (trust.ts)
+  startScoreboard(); // 48h on-chain demand per seller, every 12h (scoreboard.ts)
   startTruthSignal(); // second enrollment: /signal + /brief grade their market calls (/truth/signal)
   startDemandHistory(); // snapshot /demand to a committed JSONL so the trend survives redeploys
 });

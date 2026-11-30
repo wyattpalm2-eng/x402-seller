@@ -33,6 +33,7 @@ export const LABELS: Record<string, string> = {
   "/depeg": "Stablecoin depeg monitor.",
   "/stablecoins/flows": "Stablecoin flows by chain: where money is moving.",
   "/x402/check": "x402 seller trust check: should my agent pay this endpoint?",
+  "/x402/recommend": "x402 service recommender: which paid API should my agent use?",
 };
 
 const norm = (p: string) => p.replace(/\{(\w+)\}/g, ":$1");

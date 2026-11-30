@@ -38,8 +38,11 @@ const WINDOW_HOURS = 72; // 3 days; at 0.2s blocks that is ~1.3M blocks, read in
 const STEP = 50_000;
 
 // ─── Directory index ─────────────────────────────────────────────────────────
-type Seller = { routes: number; hosts: Set<string>; prices: number[]; sources: Set<string> };
+export type RouteSample = { url: string; desc: string; price: number | null };
+export type Seller = { routes: number; hosts: Set<string>; prices: number[]; sources: Set<string>; samples: RouteSample[]; text: string };
 let INDEX: { at: number; sellers: Map<string, Seller>; hosts: Set<string> } | null = null;
+/** The directory index (null until the first build finishes, ~3 minutes after boot). */
+export function getIndex() { return INDEX; }
 let building: Promise<void> | null = null;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,11 +55,17 @@ function absorb(items: any[], source: string, sellers: Map<string, Seller>, host
       if (a?.network !== BASE || String(a?.asset ?? "").toLowerCase() !== USDC) continue;
       const pay = String(a?.payTo ?? "").toLowerCase();
       if (!/^0x[0-9a-f]{40}$/.test(pay)) continue;
-      const s = sellers.get(pay) ?? { routes: 0, hosts: new Set(), prices: [], sources: new Set() };
+      const s = sellers.get(pay) ?? { routes: 0, hosts: new Set(), prices: [], sources: new Set(), samples: [], text: "" };
       s.routes++;
       if (s.hosts.size < 6) s.hosts.add(host);
       const amt = Number(a?.amount ?? a?.maxAmountRequired) / 1e6;
       if (Number.isFinite(amt) && amt > 0 && s.prices.length < 40) s.prices.push(amt);
+      // Keep a few routes and a bounded amount of text per seller: what /x402/recommend searches.
+      const desc = String(a?.description || it?.resource?.description || it?.metadata?.description || "").replace(/\s+/g, " ").slice(0, 240);
+      if (s.samples.length < 8 && !s.samples.some((r) => r.url === String(url))) {
+        s.samples.push({ url: String(url).slice(0, 300), desc, price: Number.isFinite(amt) && amt > 0 ? amt : null });
+      }
+      if (s.text.length < 2500) s.text += " " + desc + " " + String(url).slice(0, 200);
       s.sources.add(source);
       sellers.set(pay, s);
       hosts.add(host);
@@ -96,7 +105,7 @@ export function startTrustIndex(): void {
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
 // ─── On-chain history ────────────────────────────────────────────────────────
-async function rpc(method: string, params: unknown[]): Promise<any> {
+export async function rpc(method: string, params: unknown[]): Promise<any> {
   let last: unknown;
   for (const url of RPCS) {
     try {
