@@ -43,6 +43,11 @@ for (let off = 0; off < 60_000; off += 1000) {
 }
 console.log("already in Bazaar:", [...listed]);
 
+// Routes we already bought (the Bazaar can take a while to index them; never buy a route twice)
+const testsFile0 = path.join(ROOT, "data", "self_tests.json");
+const bought = new Set<string>(Object.keys(JSON.parse(fs.readFileSync(testsFile0, "utf8")).routes ?? {}));
+if (bought.size) console.log("already bought, waiting on Bazaar indexing:", [...bought]);
+
 // Build one valid call per route from the examples feed
 const ex: any = await (await fetch(`${BASE}/examples`)).json();
 const plan = (ex.endpoints as any[]).map((e) => {
@@ -59,7 +64,7 @@ const plan = (ex.endpoints as any[]).map((e) => {
   }
   const template = String(e.call).replace(/^GET /, "").replace(BASE, "").replace(/:(\w+)/g, "{$1}");
   return { template, url: BASE + p + (q.toString() ? "?" + q : ""), price: Number(String(e.price).replace("$", "")) };
-}).filter((x) => !listed.has(x.template)).sort((a, b) => a.price - b.price);
+}).filter((x) => !listed.has(x.template) && !bought.has(x.template)).sort((a, b) => a.price - b.price);
 
 let bal = await usdc(account.address);
 console.log(`burner ${account.address} holds $${bal}; ${plan.length} routes to list, $${plan.reduce((a, x) => a + x.price, 0).toFixed(3)} total`);
@@ -79,6 +84,7 @@ for (const x of plan) {
     if (tx) {
       const t = JSON.parse(fs.readFileSync(testsFile, "utf8"));
       t.txs = [...new Set([...(t.txs ?? []), String(tx).toLowerCase()])];
+      t.routes = { ...(t.routes ?? {}), [x.template]: String(tx).toLowerCase() };
       fs.writeFileSync(testsFile, JSON.stringify(t, null, 2) + "\n");
       bal -= x.price;
     }
