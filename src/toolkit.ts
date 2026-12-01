@@ -68,6 +68,8 @@ export type Tool = {
   params: Record<string, Param>;
   run: (q: Record<string, string>) => Promise<any | null>;
   output_example: Record<string, unknown>;
+  /** Env vars that switch the tool on (any one is enough). Tools that resell a paid API stay hidden until a key is set. */
+  needs?: string[];
 };
 const chainParam: Param = { default: "base", enum: CHAIN_NAMES, message: `chain must be one of: ${CHAIN_NAMES.join(", ")}` };
 const ch = (q: Record<string, string>) => CHAINS[(q.chain || "base").toLowerCase()] ?? CHAINS.base;
@@ -107,7 +109,7 @@ function revertReason(err: any): string | null {
   return !r || /unknown reason/i.test(r) ? "reverted without a reason string" : r.slice(0, 200);
 }
 
-export const TOOLS: Tool[] = [
+const ALL_TOOLS: Tool[] = [
   {
     path: "/block", price: "$0.001", label: "Latest block",
     description: "Latest block on Base, Ethereum, Arbitrum, Optimism or Polygon: number, timestamp, age in seconds, base fee, gas used % and transaction count. A liveness and chain-head check for bots. $0.001, no API key.",
@@ -1952,7 +1954,27 @@ export const TOOLS: Tool[] = [
           .sort((a: any, b: any) => (b.yes ?? 0) - (a.yes ?? 0)).slice(0, 15), url: `https://polymarket.com/event/${e.slug}` })), source: "Polymarket", as_of: now() };
     },
   },
+  // ─── Paid-API resale: what multi-seller agents actually buy (on-chain, 2026-12-01) ─
+  {
+    path: "/web-search", price: "$0.006", label: "Web search",
+    description: "Web search: live Google-quality results for any query, with title, URL, snippet and date, plus the answer box and related questions when present. For research agents that need fresh facts. $0.006 per search, no API key or account.",
+    needs: ["SERPER_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"],
+    params: { q: { required: true, example: "x402 payment protocol", pattern: /^[\s\S]{2,300}$/, message: "q must be 2-300 characters" }, num: { default: "10", pattern: /^\d{1,2}$/, message: "num must be 1-20" },
+      country: { example: "us", pattern: /^[a-zA-Z]{2}$/, description: "2-letter country for local results" } },
+    output_example: { query: "x402 payment protocol", results: [{ title: "x402 - Internet-native payments", url: "https://www.x402.org/", snippet: "x402 is an open payment standard…", position: 1 }], provider: "serper" },
+    run: (q) => searchWeb(q.q, Math.min(20, Math.max(1, Number(q.num || 10))), q.country, "web"),
+  },
+  {
+    path: "/news-search", price: "$0.006", label: "News search",
+    description: "News search: the latest news articles for any query from thousands of outlets, with headline, URL, source, snippet and publish date, newest first. For agents tracking companies, markets and events. $0.006 per search, no API key or account.",
+    needs: ["SERPER_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"],
+    params: { q: { required: true, example: "Coinbase", pattern: /^[\s\S]{2,300}$/, message: "q must be 2-300 characters" }, num: { default: "10", pattern: /^\d{1,2}$/, message: "num must be 1-20" },
+      country: { example: "us", pattern: /^[a-zA-Z]{2}$/, description: "2-letter country for local news" } },
+    output_example: { query: "Coinbase", results: [{ title: "Coinbase launches…", url: "https://…", source: "Reuters", snippet: "…", date: "2 hours ago" }], provider: "serper" },
+    run: (q) => searchWeb(q.q, Math.min(20, Math.max(1, Number(q.num || 10))), q.country, "news"),
+  },
 ];
+export const TOOLS: Tool[] = ALL_TOOLS.filter((t) => !t.needs || t.needs.some((k) => process.env[k]?.trim()));
 
 // ─── Helpers for batch 2 ─────────────────────────────────────────────────────
 const BLOCK_SECONDS: Record<string, number> = { base: 0.2, eth: 12, arbitrum: 0.25, optimism: 2, polygon: 2.1 };
@@ -2029,6 +2051,40 @@ async function esplora(path: string): Promise<(globalThis.Response & { source: s
       const r = await fetch(base + path, { signal: AbortSignal.timeout(10_000), headers: { "user-agent": "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)" } });
       if (r.ok || r.status === 404 || r.status === 400) return Object.assign(r, { source });
     } catch { /* next operator */ }
+  }
+  return null;
+}
+
+// ─── Search resale (Serper, Tavily or Brave: whichever key is set; the next one if a call fails) ─
+type Hit = { title: string; url: string; snippet: string | null; date?: string | null; source?: string | null; position: number };
+async function searchWeb(query: string, num: number, country: string | undefined, kind: "web" | "news"): Promise<any | null> {
+  const env = (k: string) => process.env[k]?.trim();
+  const post = async (url: string, headers: Record<string, string>, body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(12_000) });
+    if (!r.ok) throw new Error(`upstream ${r.status}`); return r.json();
+  };
+  const providers: [string, () => Promise<{ results: Hit[]; extra?: Record<string, unknown> }>][] = [];
+  if (env("SERPER_API_KEY")) providers.push(["serper", async () => {
+    const j: any = await post(`https://google.serper.dev/${kind === "news" ? "news" : "search"}`, { "X-API-KEY": env("SERPER_API_KEY")! }, { q: query, num, ...(country ? { gl: country.toLowerCase() } : {}) });
+    const rows: any[] = kind === "news" ? j.news ?? [] : j.organic ?? [];
+    return { results: rows.slice(0, num).map((r, i) => ({ title: r.title, url: r.link, snippet: r.snippet ?? null, date: r.date ?? null, source: r.source ?? null, position: i + 1 })),
+      extra: kind === "web" ? { answer_box: j.answerBox ?? null, knowledge_graph: j.knowledgeGraph ? { title: j.knowledgeGraph.title, type: j.knowledgeGraph.type, description: j.knowledgeGraph.description } : null,
+        related_questions: (j.peopleAlsoAsk ?? []).slice(0, 5).map((x: any) => ({ question: x.question, answer: x.snippet, url: x.link })) } : undefined };
+  }]);
+  if (env("TAVILY_API_KEY")) providers.push(["tavily", async () => {
+    const j: any = await post("https://api.tavily.com/search", { authorization: `Bearer ${env("TAVILY_API_KEY")}` }, { query, max_results: num, topic: kind === "news" ? "news" : "general", include_answer: kind === "web" });
+    return { results: (j.results ?? []).map((r: any, i: number) => ({ title: r.title, url: r.url, snippet: r.content ?? null, date: r.published_date ?? null, position: i + 1 })), extra: kind === "web" ? { answer: j.answer ?? null } : undefined };
+  }]);
+  if (env("BRAVE_API_KEY")) providers.push(["brave", async () => {
+    const u = `https://api.search.brave.com/res/v1/${kind === "news" ? "news" : "web"}/search?q=${encodeURIComponent(query)}&count=${num}${country ? `&country=${country.toLowerCase()}` : ""}`;
+    const r = await fetch(u, { headers: { accept: "application/json", "X-Subscription-Token": env("BRAVE_API_KEY")! }, signal: AbortSignal.timeout(12_000) });
+    if (!r.ok) throw new Error(`upstream ${r.status}`);
+    const j: any = await r.json(); const rows: any[] = kind === "news" ? j.results ?? [] : j.web?.results ?? [];
+    return { results: rows.slice(0, num).map((x, i) => ({ title: x.title, url: x.url, snippet: (x.description ?? "").replace(/<[^>]+>/g, "") || null, date: x.age ?? x.page_age ?? null, source: x.meta_url?.hostname ?? null, position: i + 1 })) };
+  }]);
+  for (const [name, call] of providers) {
+    try { const { results, extra } = await call(); if (results.length) return { query, kind, count: results.length, results, ...(extra ?? {}), provider: name, as_of: now() }; }
+    catch { /* try the next provider */ }
   }
   return null;
 }
