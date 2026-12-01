@@ -22,10 +22,9 @@ import { vetToken, tokenVerdict, PRICE_VET, PRICE_VERDICT } from "./composites.j
 import { launchRadar, PRICE_ALPHA } from "./alpha.js";
 import { safetyReport, PRICE_SAFETY } from "./safety.js";
 import { PRICE_LIQUIDITY } from "./history.js";
-import { PRICE_WEATHER } from "./ported/weather-consensus.js";
 import { trackRecordSummary } from "./record.js";
-import weatherHandler from "./ported/weather-consensus.handler.cjs";
-import { gateConsensus } from "./ported/weather-consensus.js";
+import { washReport } from "./wash.js";
+import { screenTokens } from "./screen.js";
 import { bumpTool } from "./demand.js";
 
 const CHAINS = ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] as const;
@@ -55,90 +54,103 @@ function demoAllowedFor(tool: string): boolean {
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data) }] });
 
 function buildServer(): McpServer {
-  const server = new McpServer({ name: "x402-seller", version: "1.3.0" });
+  const server = new McpServer({ name: "x402-seller", version: "1.4.0" });
+
+  // Tool set rewritten 2026-12-01 after Glama's tool-definition review scored it B (3.3/5): three
+  // token tools that read as interchangeable, inconsistent names, an off-topic weather tool, two
+  // overlapping track-record tools, and no fake-volume or batch tool. Every name is now verb_noun and
+  // every description says when to use it INSTEAD of its neighbours.
+  const tokenArgs = {
+    chain: z.enum(CHAINS).default("base").describe("Chain the token is on. Default base."),
+    address: z.string().min(32).max(64).describe("Token contract address (0x… on EVM) or Solana mint address."),
+  };
+
+  server.tool(
+    "get_token_verdict",
+    "START HERE before buying or swapping into a token. Returns one letter grade (A = no flags, B = soft flag or partial data, C = caution on an established token, D = caution on a fresh launch, F = avoid), a one-sentence reason, the top 3 reasons, can_sell from a live sell simulation, sell tax, price and liquidity, and for fresh launches the measured 6h rug rate of tokens scored like it. Use vet_token only if you need the full evidence; use get_contract_risk only to inspect raw contract flags. EVM chains and Solana. Free demo (shared daily budget); unlimited at /verdict ($0.01, x402).",
+    tokenArgs,
+    async ({ chain, address }) => {
+      if (!demoAllowedFor("get_token_verdict")) return overBudget();
+      const data = await tokenVerdict(String(chain).toLowerCase(), String(address)).catch(() => null);
+      return data == null ? ok({ error: "not_found", detail: "no market or contract data for that token on that chain" }) : ok(data);
+    },
+  );
 
   server.tool(
     "vet_token",
-    "Go/no-go verdict on a token before trading it: composite rug score (static analysis + live buy/sell simulation + LP-lock/liquidity-pull gate) + market → clear/caution/avoid with reasons. EVM + Solana. FREE demo (shared daily budget); unlimited via the paid HTTP API.",
-    { chain: z.enum(CHAINS).default("base"), address: z.string().describe("token contract / mint address") },
+    "The full evidence behind a token verdict, for when get_token_verdict's grade is not enough: every reason, the contract security report, live buy/sell simulation, liquidity-drain trend from our own pool history, wash-trading check, market data, the calibrated 6h rug probability and our measured hit rate at that confidence. Returns clear / caution / avoid. Slower and larger than get_token_verdict. EVM chains and Solana. Free demo (shared daily budget); unlimited at /vet ($0.02, x402).",
+    tokenArgs,
     async ({ chain, address }) => {
       if (!demoAllowedFor("vet_token")) return overBudget();
       const data = await vetToken(String(chain).toLowerCase(), String(address)).catch(() => null);
-      return data == null ? ok({ error: "not_found", detail: "no data for that token" }) : ok(data);
+      return data == null ? ok({ error: "not_found", detail: "no market or contract data for that token on that chain" }) : ok(data);
     },
   );
 
   server.tool(
-    "token_verdict",
-    "Token verdict: a letter grade A-F and a one-line answer for any token (Base, EVM chains, Solana), with can_sell, sell tax, 6h rug probability for fresh launches and price/liquidity. Same engine as vet_token, short answer. FREE demo (shared daily budget); unlimited via the paid HTTP API /verdict.",
-    { chain: z.enum(CHAINS).default("base"), address: z.string().describe("token contract / mint address") },
+    "get_contract_risk",
+    "Contract-level only: the raw security report for one token with no market verdict on top. Static analysis flags (mint, proxy, owner powers, blacklist, LP lock), live honeypot simulation with buy/sell tax, a 0-100 risk score and a flag when the static and simulated checks disagree. Use this to inspect WHY a contract is risky; for a buy/no-buy answer use get_token_verdict. EVM chains and Solana. Free demo (shared daily budget); unlimited at /onchain/safety (x402).",
+    tokenArgs,
     async ({ chain, address }) => {
-      if (!demoAllowedFor("token_verdict")) return overBudget();
-      const data = await tokenVerdict(String(chain).toLowerCase(), String(address)).catch(() => null);
-      return data == null ? ok({ error: "not_found", detail: "no data for that token" }) : ok(data);
+      if (!demoAllowedFor("get_contract_risk")) return overBudget();
+      const data = await safetyReport(String(chain).toLowerCase(), String(address)).catch(() => null);
+      return data == null ? ok({ error: "not_found", detail: "no contract data for that token on that chain" }) : ok(data);
     },
   );
 
   server.tool(
-    "launch_radar",
-    "Discover what just launched AND rug-screen it in one call: fresh token launches ranked by liquidity depth (deepest first), with a per-token rug verdict, each with a verdict (a clean contract with unlocked LP is caution, not clear — most fresh rugs are liquidity pulls). The proactive 'safe alpha' feed. FREE demo (shared daily budget).",
-    { chain: z.enum(CHAINS).default("base") },
+    "check_volume_authenticity",
+    "Is this token's trading volume real or wash traded? Reads the token's recent DEX swaps on-chain and reports a likely_wash / suspicious / organic verdict with a wash score, distinct traders, self-trade and round-trip share. Use when a token's volume looks too good relative to its liquidity. Base and Ethereum only. Free demo (shared daily budget); unlimited at /token/wash/{address} (x402).",
+    { chain: z.enum(["base", "eth"]).default("base").describe("base or eth"), address: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe("Token contract address (0x…).") },
+    async ({ chain, address }) => {
+      if (!demoAllowedFor("check_volume_authenticity")) return overBudget();
+      const data = await washReport(chain as any, String(address)).catch(() => null);
+      return data == null ? ok({ error: "not_found", detail: "no readable DEX pool or recent swaps for that token" }) : ok(data);
+    },
+  );
+
+  server.tool(
+    "screen_tokens",
+    "Batch safety screen: up to 8 token addresses on one EVM chain in a single call, each with an ok / warning / danger contract verdict, risk score and top red flag, plus a summary count (clear / caution / avoid). Use to filter a watchlist or a list of new launches; then call get_token_verdict on the survivors. EVM chains only. Free demo (shared daily budget); unlimited at /screen (x402).",
+    {
+      chain: z.enum(["base", "eth", "bsc", "polygon", "arbitrum", "optimism"]).default("base").describe("EVM chain. Default base."),
+      addresses: z.array(z.string().regex(/^0x[a-fA-F0-9]{40}$/)).min(1).max(8).describe("1 to 8 token contract addresses."),
+    },
+    async ({ chain, addresses }) => {
+      if (!demoAllowedFor("screen_tokens")) return overBudget();
+      const data = await screenTokens(String(chain), addresses.map(String)).catch(() => null);
+      return data == null ? ok({ error: "upstream_unavailable", detail: "security sources are busy; try again shortly" }) : ok(data);
+    },
+  );
+
+  server.tool(
+    "find_new_launches",
+    "Discover tokens that just launched AND rug-screen them in one call: fresh DEX pools on one chain, deepest liquidity first, each with a rug verdict (a clean contract with unlocked LP is caution, not clear: most fresh rugs are liquidity pulls). Use to find candidates; then call get_token_verdict on one before buying. An empty window is a normal result, not an error. Free demo (shared daily budget); unlimited at /alpha/launches (x402).",
+    { chain: z.enum(CHAINS).default("base").describe("Chain to scan for launches. Default base.") },
     async ({ chain }) => {
-      if (!demoAllowedFor("launch_radar")) return overBudget();
+      if (!demoAllowedFor("find_new_launches")) return overBudget();
       const ch = String(chain).toLowerCase();
       const data = await launchRadar(ch).catch(() => null);
       if (data != null) return ok(data);
-
-      // An empty launch window is NOT an error, and returning `{"error": ...}` for one
-      // is actively costly: a calling agent cannot distinguish "this service is broken"
-      // from "nothing launched on this chain in the last hour", so the rational move is
-      // to stop calling us. Measured 2026-07-29, eth/solana/bsc were all empty while
-      // base had fresh pools — an agent that happened to try eth first would have
-      // concluded the flagship endpoint was dead.
-      //
-      // So say what happened, that it is expected, and where to look instead.
+      // An empty launch window is not an error; say so, and point at a chain that has launches.
       const alt = ch === "base" ? "eth" : "base";
       const altHas = await launchRadar(alt).then((d) => d != null).catch(() => false);
       return ok({
         result: "empty",
         chain: ch,
-        detail: `No pools launched on ${ch} inside the freshness window. This is a normal empty result, not a failure — launch activity is bursty and most chains are quiet most of the time.`,
+        detail: `No pools launched on ${ch} inside the freshness window. This is a normal empty result, not a failure: launch activity is bursty.`,
         retry: "Safe to retry in a few minutes; the window moves continuously.",
-        ...(altHas
-          ? { suggestion: `${alt} has fresh launches right now — retry with chain=${alt}.` }
-          : { suggestion: `${alt} is also quiet at the moment, so this is a market-wide lull rather than a chain-specific gap.` }),
+        suggestion: altHas ? `${alt} has fresh launches right now; retry with chain=${alt}.` : `${alt} is also quiet, so this is a market-wide lull.`,
       });
     },
   );
 
   server.tool(
-    "rug_check",
-    "Detailed composite rug/honeypot report for one token: red/green flags, 0-100 risk, live-simulation results, disagreement flag. EVM + Solana. FREE demo (shared daily budget).",
-    { chain: z.enum(CHAINS).default("base"), address: z.string() },
-    async ({ chain, address }) => {
-      if (!demoAllowedFor("rug_check")) return overBudget();
-      const data = await safetyReport(String(chain).toLowerCase(), String(address)).catch(() => null);
-      return data == null ? ok({ error: "not_found" }) : ok(data);
-    },
-  );
-
-  server.tool(
-    "weather_consensus",
-    "Cross-source weather consensus for any coordinates: blends Open-Meteo + NOAA/NWS + 7Timer into one temperature with an agreement score (how much independent models agree). Keyless multi-source ground truth in one call — built by the autonomous crew, ported through the bridge. FREE demo (shared daily budget); unlimited via the paid HTTP API (/weather/consensus, $0.01).",
-    { lat: z.number().min(-90).max(90).describe("latitude"), lon: z.number().min(-180).max(180).describe("longitude") },
-    async ({ lat, lon }) => {
-      if (!demoAllowedFor("weather_consensus")) return overBudget();
-      const data = gateConsensus(await weatherHandler({ lat: String(lat), lon: String(lon) }).catch(() => null));
-      return data == null ? ok({ error: "not_found", detail: "fewer than 2 weather sources reachable for those coordinates right now — a consensus of one is not a consensus" }) : ok(data);
-    },
-  );
-
-  server.tool(
-    "market_pulse",
-    "The whole crypto market in one answer: overall risk_on / risk_off regime from BTC, ETH and SOL (price move, perp funding, sentiment), market breadth across liquid coins, top gainers and losers, and fear/greed, each with reasons. The call to make before any trade. FREE demo (shared daily budget); unlimited via the paid HTTP API (/pulse, $0.003).",
+    "get_market_regime",
+    "Is the crypto market risk-on or risk-off right now? One answer built from BTC, ETH and SOL price moves, perp funding, market breadth and fear/greed, each with its reason. Use before deciding whether to trade at all. For the list of individual gainers and losers use get_top_movers instead. Free demo (shared daily budget); unlimited at /pulse ($0.003, x402).",
     {},
     async () => {
-      if (!demoAllowedFor("market_pulse")) return overBudget();
+      if (!demoAllowedFor("get_market_regime")) return overBudget();
       const { marketPulse } = await import("./batch.js");
       const data = await marketPulse().catch(() => null);
       return data == null ? ok({ error: "upstream_unavailable", detail: "market sources are busy; try again shortly" }) : ok(data);
@@ -146,11 +158,11 @@ function buildServer(): McpServer {
   );
 
   server.tool(
-    "top_movers",
-    "Biggest 24h gainers and losers among actively traded coins (at least $2M of 24h volume, so no thin-pair 'pumps'), plus breadth and the most-traded coins. Each mover shows where it sits in its day range. FREE demo (shared daily budget); unlimited via the paid HTTP API (/movers, $0.003).",
-    { limit: z.number().int().min(1).max(10).default(5) },
+    "get_top_movers",
+    "The biggest 24h gainers and losers among coins with at least $2M of 24h volume (so no thin-pair pumps), each with where it sits in its day range. Use to find momentum candidates. For the overall risk-on/off call use get_market_regime instead. Free demo (shared daily budget); unlimited at /movers ($0.003, x402).",
+    { limit: z.number().int().min(1).max(10).default(5).describe("How many gainers and losers to return, 1-10. Default 5.") },
     async ({ limit }) => {
-      if (!demoAllowedFor("top_movers")) return overBudget();
+      if (!demoAllowedFor("get_top_movers")) return overBudget();
       const { marketMovers } = await import("./batch.js");
       const data = await marketMovers(Number(limit)).catch(() => null);
       return data == null ? ok({ error: "upstream_unavailable", detail: "market source is busy; try again shortly" }) : ok(data);
@@ -158,54 +170,43 @@ function buildServer(): McpServer {
   );
 
   server.tool(
-    "truth",
-    "FREE, always: the Truth Engine — every endpoint this service sells grades itself against reality in public (rug verdicts vs actual rugs, weather forecasts vs the ERA5 archive, market calls vs realized spot). Returns the doctrine + all three live ledgers' summaries. Judge us by receipts, not claims.",
+    "get_track_record",
+    "How accurate is this service? Free, always. The rug scorer graded in public against what actually happened to each token 6 hours later (hits and misses, out-of-time test results, the rate at which tokens it said to avoid really rugged), plus the self-graded market-call and weather ledgers. Use to decide how much to trust get_token_verdict. Ledgers are git-snapshotted so verdicts cannot be rewritten afterwards.",
     {},
     async () => {
-      bumpTool("truth");
+      bumpTool("get_track_record");
       const { truthWeatherSummary } = await import("./truth.js");
       const { truthSignalSummary } = await import("./truth-signal.js");
       return ok({
-        doctrine: "Every endpoint grades itself against reality in public, forever. All ledgers are git-snapshotted — a verdict can't be rewritten after reality grades it.",
-        rug_scorer: (trackRecordSummary() as any)?.stats ?? null,
-        weather: truthWeatherSummary(),
+        rug_scorer: trackRecordSummary(),
+        model: `${BASE_URL}/model`,
         market_calls: truthSignalSummary(),
-        human_pages: { receipts: `${BASE_URL}/accuracy`, company: `${BASE_URL}/company`, index: `${BASE_URL}/truth` },
+        weather: truthWeatherSummary(),
+        human_pages: { receipts: `${BASE_URL}/accuracy`, raw_rows: `${BASE_URL}/track-record/raw` },
       });
     },
   );
 
   server.tool(
-    "track_record",
-    "FREE, always: the service's public self-graded track record — its rug verdicts on fresh launches graded against what actually happened, hits AND misses. Judge the scorer by its receipts.",
-    {},
-    async () => { bumpTool("track_record"); return ok(trackRecordSummary()); },
-  );
-
-  server.tool(
-    "catalog",
-    "FREE: what x402-seller sells, prices, and how to pay. The paid HTTP API is keyless (pay per call in USDC on Base via x402).",
+    "get_catalog",
+    "Free: every paid HTTP endpoint behind these tools, with its price and how to pay. The HTTP API needs no signup or API key: pay per call in USDC on Base, Polygon or Arbitrum via x402. Use when the free demo budget runs out or you want unlimited calls.",
     {},
     async () =>
       ok({
-        service: "x402-seller — rug protection + safe-alpha for autonomous trading agents",
+        service: "x402-seller: rug check, honeypot check and token safety grade for trading bots",
         base_url: BASE_URL,
-        keyless: "no signup, no API key — pay per call in USDC on Base via x402",
-        // Prices are READ FROM THE PRICE CONSTANTS, never retyped. This block used to be a
-        // hand-written list quoting $0.08/$0.05/$0.03 while the paywall actually charged $0.01 for
-        // all of them — an agent that budgeted off the catalog was quoted one price and billed
-        // another. Deriving them makes that class of drift impossible.
-        flagship: {
-          [`GET /alpha/launches`]: `${PRICE_ALPHA} — launch radar: discover + rug-screen fresh launches, ranked by liquidity depth (deepest first), with a per-token survival probability`,
-          [`GET /vet`]: `${PRICE_VET} — one-token go/no-go, carries the calibrated 6h survival model`,
-          [`GET /verdict`]: `${PRICE_VERDICT} — token verdict: grade A-F + one line (same engine as /vet)`,
-          [`GET /onchain/safety`]: `${PRICE_SAFETY} — survival model + static scan + live sell simulation`,
-          [`GET /onchain/liquidity`]: `${PRICE_LIQUIDITY} — liquidity-drain detector`,
-          [`GET /weather/consensus`]: `${PRICE_WEATHER} — cross-source weather consensus + agreement score (multi-model ground truth beyond crypto)`,
+        keyless: "no signup, no API key; pay per call in USDC on Base, Polygon or Arbitrum via x402",
+        // Prices are read from the price constants, never retyped, so the catalog cannot drift from
+        // what the paywall charges.
+        endpoints: {
+          [`GET /verdict`]: `${PRICE_VERDICT}: grade A-F + one line (same as /rug-check, /honeypot-check, /token-safety, /scam-check, /token-verdict)`,
+          [`GET /vet`]: `${PRICE_VET}: full token go/no-go with the calibrated 6h rug model`,
+          [`GET /onchain/safety`]: `${PRICE_SAFETY}: contract security report + live sell simulation`,
+          [`GET /alpha/launches`]: `${PRICE_ALPHA}: new launches, rug-screened`,
+          [`GET /onchain/liquidity`]: `${PRICE_LIQUIDITY}: liquidity-drain detector`,
         },
         model: `${BASE_URL}/model`,
-        discovery: { catalog: `${BASE_URL}/catalog`, llms: `${BASE_URL}/llms.txt`, openapi: `${BASE_URL}/openapi.json`, track_record: `${BASE_URL}/track-record` },
-        note: "This remote MCP server offers a free daily demo of vet_token / token_verdict / launch_radar / rug_check / market_pulse / top_movers. For unlimited use, call the paid HTTP API with an x402 client.",
+        discovery: { catalog: `${BASE_URL}/catalog`, llms: `${BASE_URL}/llms.txt`, openapi: `${BASE_URL}/openapi.json` },
       }),
   );
 

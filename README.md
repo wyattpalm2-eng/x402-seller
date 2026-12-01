@@ -132,7 +132,7 @@ Rug-checking + launch radar as agent tools. Two ways in:
 claude mcp add --transport http x402-seller https://x402-seller-m8nx.onrender.com/mcp
 ```
 
-Tools: `vet_token` · `launch_radar` · `rug_check` · `track_record` · `catalog` (shared free daily demo budget; unlimited via the paid HTTP API). Published to the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.wyattpalm2-eng/x402-seller`.
+Tools: `get_token_verdict` · `vet_token` · `get_contract_risk` · `check_volume_authenticity` · `screen_tokens` · `find_new_launches` · `get_market_regime` · `get_top_movers` · `get_track_record` · `get_catalog` (shared free daily demo budget; unlimited via the paid HTTP API). Published to the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.wyattpalm2-eng/x402-seller`.
 
 **Local (self-hosted, pays for itself)** — clone and run the stdio server, add a burner key for unlimited paid calls:
 

@@ -3,7 +3,7 @@
   "name": "io.github.wyattpalm2-eng/x402-seller",
   "title": "x402-seller: rug check, honeypot check & token safety grade for trading bots",
   "description": "Rug check, honeypot check & token safety grade (A-F) for trading bots. EVM + Solana, pay per call.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "repository": {
     "url": "https://github.com/wyattpalm2-eng/x402-seller",
     "source": "github"
