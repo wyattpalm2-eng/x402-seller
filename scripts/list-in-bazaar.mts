@@ -4,6 +4,8 @@
  *   npx tsx scripts/list-in-bazaar.mts            # buy every route not yet in the Bazaar, cheapest first
  *   npx tsx scripts/list-in-bazaar.mts --dry-run  # show the plan, spend nothing
  *   npx tsx scripts/list-in-bazaar.mts --via payai # same for PayAI's directory (settles via PayAI)
+ *   npx tsx scripts/list-in-bazaar.mts --refresh /price,/stock  # re-buy listed routes so the directory
+ *                                                   # picks up a changed description / new networks
  *
  * The Bazaar indexes a route only after that route's first payment settles through Coinbase's CDP
  * facilitator, and our server routes settlement to CDP first. Each purchase is a real USDC transfer
@@ -24,6 +26,8 @@ const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const DRY = process.argv.includes("--dry-run");
 const PAYAI = process.argv.includes("payai");
 const ROUTES_KEY = PAYAI ? "payai_routes" : "routes";
+const ri = process.argv.indexOf("--refresh");
+const REFRESH = new Set(ri > 0 ? String(process.argv[ri + 1] ?? "").split(",").map((x) => x.trim()).filter(Boolean) : []);
 
 const pk = JSON.parse(fs.readFileSync(path.join(ROOT, "wallet.json"), "utf8")).privateKey as `0x${string}`;
 const account = privateKeyToAccount(pk);
@@ -68,7 +72,7 @@ const plan = (ex.endpoints as any[]).map((e) => {
   }
   const template = String(e.call).replace(/^GET /, "").replace(BASE, "").replace(/:(\w+)/g, "{$1}");
   return { template, url: BASE + p + (q.toString() ? "?" + q : ""), price: Number(String(e.price).replace("$", "")) };
-}).filter((x) => !listed.has(x.template) && !bought.has(x.template)).sort((a, b) => a.price - b.price);
+}).filter((x) => (REFRESH.size ? REFRESH.has(x.template) : !listed.has(x.template) && !bought.has(x.template))).sort((a, b) => a.price - b.price);
 
 let bal = await usdc(account.address);
 console.log(`burner ${account.address} holds $${bal}; ${plan.length} routes to list, $${plan.reduce((a, x) => a + x.price, 0).toFixed(3)} total`);
