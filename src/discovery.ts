@@ -18,6 +18,7 @@ import { batchDiscovery } from "./batch.js";
 import { utilitiesDiscovery } from "./utilities.js";
 import { toolsDiscovery } from "./tools.js";
 import { tools2Discovery } from "./tools2.js";
+import { toolkitDiscovery } from "./toolkit.js";
 import { stableDiscovery } from "./stable.js";
 import { trustDiscovery } from "./trust.js";
 import { scoreboardDiscovery } from "./scoreboard.js";
@@ -173,6 +174,7 @@ export const ENDPOINTS: Endpoint[] = [
   ...(utilitiesDiscovery as any[]),
   ...(toolsDiscovery as any[]),
   ...(tools2Discovery as any[]),
+  ...(toolkitDiscovery as any[]),
   ...stableDiscovery,
   trustDiscovery,
   scoreboardDiscovery,
