@@ -110,6 +110,8 @@ h1 em{font-style:normal;color:var(--ink-3)}
 .verdict{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px;border-radius:18px;border:1px solid var(--hair);background:rgba(255,255,255,.02)}
 .verdict .v{font-size:30px;font-weight:500;letter-spacing:-.04em;text-transform:capitalize}
 .verdict .tok{font-size:12px;color:var(--ink-3);margin-top:2px}
+.verdict .v .g{display:inline-block;min-width:1.1em;margin-right:.35em;font-weight:600;text-transform:none}
+.oneliner{margin:12px 2px 0;font-size:15px;line-height:1.45;color:var(--ink-2)}
 .pill{font-size:11px;letter-spacing:.14em;text-transform:uppercase;padding:6px 10px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
 .v-clear{color:var(--clear)}.v-caution{color:var(--caution)}.v-avoid{color:var(--avoid)}.v-neutral{color:var(--ink-2)}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
@@ -249,13 +251,14 @@ footer a:hover{color:var(--ink)}
               <div><div class="v" id="r-v"></div><div class="tok" id="r-tok"></div></div>
               <span class="pill" id="r-conf"></span>
             </div>
+            <p class="oneliner" id="r-one"></p>
             <div class="grid3">
               <div class="cell"><div class="k">Rug risk 6h</div><div class="n" id="r-surv">–</div><div class="s" id="r-surv-s"></div></div>
               <div class="cell"><div class="k">Volume</div><div class="n" id="r-vol">–</div><div class="s" id="r-vol-s"></div></div>
               <div class="cell"><div class="k">Liquidity</div><div class="n" id="r-liq">–</div><div class="s" id="r-liq-s"></div></div>
             </div>
             <ul class="why" id="r-why"></ul>
-            <p class="note">Same code path agents pay $0.02 for at <span class="mono">/vet</span>. Not financial advice: a six-hour read, not a promise.</p>
+            <p class="note">Same code path agents pay $0.02 for at <span class="mono">/vet</span>, or $0.01 for just the grade at <span class="mono">/verdict</span>. Not financial advice: a six-hour read, not a promise.</p>
           </div>
         </div>
       </div>
@@ -443,6 +446,8 @@ const { verdict, survival, why } = await res.json();</span></pre>
     const v = String(d.verdict || "unknown");
     const cls = { clear: "v-clear", caution: "v-caution", avoid: "v-avoid" }[v] || "v-neutral";
     $("r-v").className = "v " + cls; $("r-v").textContent = v;
+    if (d.grade) { const g = document.createElement("span"); g.className = "g"; g.textContent = d.grade; $("r-v").prepend(g); }
+    $("r-one").textContent = d.one_liner || "";
     const t = d.token || {};
     $("r-tok").textContent = [t.symbol, t.name].filter(Boolean).join(" · ") || d.address || "";
     $("r-conf").className = "pill " + cls; $("r-conf").textContent = (d.confidence || "") + " confidence";

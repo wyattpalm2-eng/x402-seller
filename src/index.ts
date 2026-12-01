@@ -23,7 +23,7 @@ import { cryptoRouter, cryptoRoutes, cryptoCatalog, validateOnchain } from "./cr
 import { safetyRouter, safetyRoutes, safetyCatalog, validateSafety } from "./safety.js";
 import { derivsRouter, derivsRoutes, derivsCatalog, validateDerivs } from "./derivs.js";
 import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./screen.js";
-import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken } from "./composites.js";
+import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
 import { weatherRouter, weatherRoutes, weatherCatalog, validateWeather, gateConsensus } from "./ported/weather-consensus.js";
@@ -581,8 +581,11 @@ app.get("/demo/vet", freeRateLimit, async (req, res) => {
     _demoUsed.set(ip, used + 1);
     _demoCount++;
     bumpDemo("vet"); // real-demand signal → /demand
+    const g = verdictFromVet(data);
     res.json({
       ...data,
+      grade: g.grade, // the /verdict short answer, same engine
+      one_liner: g.one_liner,
       demo: {
         note: "free demo — identical output to the paid /vet, no watered-down data",
         remaining_today: DEMO_PER_IP_DAY - (used + 1),

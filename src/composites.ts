@@ -212,7 +212,10 @@ export async function vetToken(chainKey: string, address: string) {
 //   A  clear with full data and no flags at all
 export async function tokenVerdict(chainKey: string, address: string) {
   const v: any = await vetToken(chainKey, address);
-  if (!v) return null;
+  return v ? verdictFromVet(v) : null;
+}
+/** /vet's result reduced to the graded short answer (also shown by the free /demo/vet). */
+export function verdictFromVet(v: any) {
   const surv = v.survival ?? null;
   const fresh = surv?.population === "fresh launch";
   const p = typeof surv?.p_rug === "number" ? surv.p_rug : null;

@@ -18,7 +18,7 @@ import type { Request, Response } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { vetToken, PRICE_VET } from "./composites.js";
+import { vetToken, tokenVerdict, PRICE_VET, PRICE_VERDICT } from "./composites.js";
 import { launchRadar, PRICE_ALPHA } from "./alpha.js";
 import { safetyReport, PRICE_SAFETY } from "./safety.js";
 import { PRICE_LIQUIDITY } from "./history.js";
@@ -64,6 +64,17 @@ function buildServer(): McpServer {
     async ({ chain, address }) => {
       if (!demoAllowedFor("vet_token")) return overBudget();
       const data = await vetToken(String(chain).toLowerCase(), String(address)).catch(() => null);
+      return data == null ? ok({ error: "not_found", detail: "no data for that token" }) : ok(data);
+    },
+  );
+
+  server.tool(
+    "token_verdict",
+    "Token verdict: a letter grade A-F and a one-line answer for any token (Base, EVM chains, Solana), with can_sell, sell tax, 6h rug probability for fresh launches and price/liquidity. Same engine as vet_token, short answer. FREE demo (shared daily budget); unlimited via the paid HTTP API /verdict.",
+    { chain: z.enum(CHAINS).default("base"), address: z.string().describe("token contract / mint address") },
+    async ({ chain, address }) => {
+      if (!demoAllowedFor("token_verdict")) return overBudget();
+      const data = await tokenVerdict(String(chain).toLowerCase(), String(address)).catch(() => null);
       return data == null ? ok({ error: "not_found", detail: "no data for that token" }) : ok(data);
     },
   );
@@ -187,13 +198,14 @@ function buildServer(): McpServer {
         flagship: {
           [`GET /alpha/launches`]: `${PRICE_ALPHA} — launch radar: discover + rug-screen fresh launches, ranked by liquidity depth (deepest first), with a per-token survival probability`,
           [`GET /vet`]: `${PRICE_VET} — one-token go/no-go, carries the calibrated 6h survival model`,
+          [`GET /verdict`]: `${PRICE_VERDICT} — token verdict: grade A-F + one line (same engine as /vet)`,
           [`GET /onchain/safety`]: `${PRICE_SAFETY} — survival model + static scan + live sell simulation`,
           [`GET /onchain/liquidity`]: `${PRICE_LIQUIDITY} — liquidity-drain detector`,
           [`GET /weather/consensus`]: `${PRICE_WEATHER} — cross-source weather consensus + agreement score (multi-model ground truth beyond crypto)`,
         },
         model: `${BASE_URL}/model`,
         discovery: { catalog: `${BASE_URL}/catalog`, llms: `${BASE_URL}/llms.txt`, openapi: `${BASE_URL}/openapi.json`, track_record: `${BASE_URL}/track-record` },
-        note: "This remote MCP server offers a free daily demo of vet_token / launch_radar / rug_check / market_pulse / top_movers. For unlimited use, call the paid HTTP API with an x402 client.",
+        note: "This remote MCP server offers a free daily demo of vet_token / token_verdict / launch_radar / rug_check / market_pulse / top_movers. For unlimited use, call the paid HTTP API with an x402 client.",
       }),
   );
 
