@@ -248,7 +248,7 @@ const D = {
   gas: "Gas price API: current gas on Base, Ethereum, Arbitrum, Optimism or Polygon in gwei, slow/normal/fast priority fees, and what a transfer, ERC-20 transfer or DEX swap costs in USD right now. Call before sending a transaction. $0.001, no API key.",
   tx: "Transaction status: did my transaction go through? Pending, success, failed or not found, with confirmations, block, gas used and the fee in ETH and USD. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.001, no API key.",
   token: "Token info: name, symbol, decimals and total supply of any ERC-20 token contract on Base, Ethereum, Arbitrum, Optimism or Polygon, read on-chain. Also says whether the address is a contract at all. $0.001, no API key.",
-  md: "URL to markdown: fetch any web page and get its main content as clean markdown (Firefox Reader View extraction), with title, byline, word count and links. Strips nav, ads and scripts. For agents that need to read a page. $0.002, no API key.",
+  md: "URL to markdown: fetch any web page and get its main content as clean markdown (Firefox Reader View extraction), with title, byline, word count and links. Strips nav, ads and scripts. For agents that need to read a page. $0.001, no API key.",
 };
 export const utilitiesRoutes = {
   "GET /gas-price": accept(PRICE_GAS, D.gas),

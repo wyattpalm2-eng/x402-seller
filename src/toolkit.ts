@@ -802,10 +802,16 @@ export const TOOLS: Tool[] = [
     params: {},
     output_example: { fastest_sat_vb: 2, half_hour_sat_vb: 1, hour_sat_vb: 1, economy_sat_vb: 1, typical_tx_usd: { fastest: 0.17 } },
     run: async () => {
-      const [f, btc]: any = await Promise.all([getJson("https://mempool.space/api/v1/fees/recommended"), cryptoPriceUsd("BTC")]);
+      // mempool.space first; Blockstream's Esplora as the fallback (mempool.space can refuse shared hosting IPs).
+      const f: any = await getJson("https://mempool.space/api/v1/fees/recommended").catch(async () => {
+        const e: any = await getJson("https://blockstream.info/api/fee-estimates");
+        const r = (n: string) => Math.max(1, Math.ceil(Number(e[n] ?? 1)));
+        return { fastestFee: r("1"), halfHourFee: r("3"), hourFee: r("6"), economyFee: r("144"), minimumFee: 1, _source: "blockstream.info" };
+      });
+      const btc = await cryptoPriceUsd("BTC");
       const usd = (satvb: number) => (btc == null ? null : Number(((satvb * 141) / 1e8 * btc).toFixed(4))); // 141 vB: a 1-in/2-out segwit spend
       return { fastest_sat_vb: f.fastestFee, half_hour_sat_vb: f.halfHourFee, hour_sat_vb: f.hourFee, economy_sat_vb: f.economyFee, minimum_sat_vb: f.minimumFee, btc_usd: btc,
-        typical_tx_usd: { fastest: usd(f.fastestFee), half_hour: usd(f.halfHourFee), economy: usd(f.economyFee) }, note: "Typical transaction = 141 vB (one segwit input, two outputs).", source: "mempool.space", as_of: now() };
+        typical_tx_usd: { fastest: usd(f.fastestFee), half_hour: usd(f.halfHourFee), economy: usd(f.economyFee) }, note: "Typical transaction = 141 vB (one segwit input, two outputs).", source: f._source ?? "mempool.space", as_of: now() };
     },
   },
   {
@@ -814,12 +820,12 @@ export const TOOLS: Tool[] = [
     params: { address: { required: true, example: "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", pattern: /^(bc1[a-z0-9]{25,90}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/, message: "address must be a Bitcoin address" } },
     output_example: { address: "bc1q…0wlh", balance_btc: 3.998, balance_usd: 242000, tx_count: 1176, unconfirmed_btc: 0 },
     run: async (q) => {
-      const r = await fetch(`https://mempool.space/api/address/${q.address}`, { signal: AbortSignal.timeout(10_000) });
-      if (!r.ok) return null;
+      const r = await esplora(`/address/${q.address}`);
+      if (!r || !r.ok) return null;
       const [j, btc]: any = await Promise.all([r.json(), cryptoPriceUsd("BTC")]);
       const bal = (j.chain_stats.funded_txo_sum - j.chain_stats.spent_txo_sum) / 1e8;
       return { address: q.address, balance_btc: bal, balance_usd: btc == null ? null : Number((bal * btc).toFixed(2)), unconfirmed_btc: (j.mempool_stats.funded_txo_sum - j.mempool_stats.spent_txo_sum) / 1e8,
-        tx_count: j.chain_stats.tx_count, total_received_btc: j.chain_stats.funded_txo_sum / 1e8, total_sent_btc: j.chain_stats.spent_txo_sum / 1e8, source: "mempool.space", as_of: now() };
+        tx_count: j.chain_stats.tx_count, total_received_btc: j.chain_stats.funded_txo_sum / 1e8, total_sent_btc: j.chain_stats.spent_txo_sum / 1e8, source: r.source, as_of: now() };
     },
   },
   {
@@ -828,14 +834,15 @@ export const TOOLS: Tool[] = [
     params: { txid: { required: true, example: "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16", pattern: /^[a-fA-F0-9]{64}$/, message: "txid must be a 64-character hex Bitcoin transaction id" } },
     output_example: { txid: "f418…9e16", confirmed: true, confirmations: 900000, block: 170, fee_sats: 0, outputs_btc: 50 },
     run: async (q) => {
-      const r = await fetch(`https://mempool.space/api/tx/${q.txid}`, { signal: AbortSignal.timeout(10_000) });
+      const r = await esplora(`/tx/${q.txid}`);
+      if (!r) return null;
       if (r.status === 404 || r.status === 400) return { txid: q.txid, found: false, detail: "Not in the mempool or the chain. It may not have been broadcast, or was dropped." };
       if (!r.ok) return null;
-      const [j, tip]: any = await Promise.all([r.json(), fetch("https://mempool.space/api/blocks/tip/height", { signal: AbortSignal.timeout(10_000) }).then((x) => x.text()).then(Number).catch(() => null)]);
+      const [j, tip]: any = await Promise.all([r.json(), esplora("/blocks/tip/height").then((x) => (x?.ok ? x.text() : null)).then((t) => (t ? Number(t) : null)).catch(() => null)]);
       const outs = j.vout.reduce((s: number, o: any) => s + o.value, 0) / 1e8;
       return { txid: q.txid, found: true, confirmed: j.status.confirmed, block: j.status.block_height ?? null, block_time: j.status.block_time ? new Date(j.status.block_time * 1000).toISOString() : null,
         confirmations: j.status.confirmed && tip ? tip - j.status.block_height + 1 : 0, fee_sats: j.fee, fee_rate_sat_vb: j.weight ? Number((j.fee / (j.weight / 4)).toFixed(2)) : null,
-        vsize: j.weight ? Math.ceil(j.weight / 4) : null, inputs: j.vin.length, outputs: j.vout.length, outputs_btc: outs, source: "mempool.space", as_of: now() };
+        vsize: j.weight ? Math.ceil(j.weight / 4) : null, inputs: j.vin.length, outputs: j.vout.length, outputs_btc: outs, source: r.source, as_of: now() };
     },
   },
   {
@@ -966,6 +973,219 @@ export const TOOLS: Tool[] = [
     },
   },
 
+  // ─── Batch 4 (2026-12-01): the raw-chain toolset agents buy most, priced under the market ───
+  // Bazaar quality data (30-day distinct payers) showed a family of plain JSON-RPC wrappers with
+  // 100-440 paying wallets each at $0.001-$0.008. These are the same reads, on 5 chains, cheaper.
+  {
+    path: "/erc20-balance", price: "$0.002", label: "ERC-20 token balance",
+    description: "ERC-20 token balance: how much of any token (USDC, USDT, DAI or any address) a wallet holds, with symbol and decimals, on Base, Ethereum, Arbitrum, Optimism or Polygon. $0.002, no API key.",
+    params: { address: { required: true, example: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", pattern: ADDR, message: "address must be a 0x… wallet" }, token: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: /^(USDC|USDT|DAI|WETH|0x[a-fA-F0-9]{40})$/i, message: "token must be USDC, USDT, DAI, WETH or a 0x… token" }, chain: chainParam },
+    output_example: { address: "0xd8dA…6045", token: "USDC", balance: 81.8161, raw: "81816100", decimals: 6 },
+    run: async (q) => {
+      const chain = (q.chain || "base").toLowerCase(), c = CHAINS[chain].client;
+      const t = (ADDR.test(q.token) ? q.token : STABLES[chain]?.[q.token.toUpperCase()]) as Address;
+      if (!t) return null;
+      const [raw, dec, sym] = await Promise.all([c.readContract({ address: t, abi: ERC20B, functionName: "balanceOf", args: [q.address as Address] }), c.readContract({ address: t, abi: ERC20, functionName: "decimals" }).catch(() => 18), c.readContract({ address: t, abi: ERC20, functionName: "symbol" }).catch(() => null)]);
+      return { chain, address: q.address, token: sym, token_address: t, balance: Number(raw) / 10 ** Number(dec), raw: (raw as bigint).toString(), decimals: Number(dec), as_of: now() };
+    },
+  },
+  {
+    path: "/block-number", price: "$0.0005", label: "Block number",
+    description: "Latest block number (chain tip) on Base, Ethereum, Arbitrum, Optimism or Polygon. The cheapest liveness check there is. $0.0005, no API key.",
+    params: { chain: chainParam },
+    output_example: { chain: "base", block_number: 39123456 },
+    run: async (q) => ({ chain: (q.chain || "base").toLowerCase(), block_number: Number(await ch(q).client.getBlockNumber()), as_of: now() }),
+  },
+  {
+    path: "/erc20-transfers", price: "$0.003", label: "ERC-20 transfer history",
+    description: "ERC-20 transfer history: recent Transfer events for a token, optionally only to or from one wallet, over the last N blocks (up to 5,000), decoded with amounts. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.003, no API key.",
+    params: { token: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: /^(USDC|USDT|DAI|WETH|0x[a-fA-F0-9]{40})$/i, message: "token must be USDC, USDT, DAI, WETH or a 0x… token" }, address: { pattern: ADDR, message: "address must be a 0x… wallet", description: "only transfers to or from this wallet" }, blocks: { default: "1000", example: "1000", pattern: /^\d{1,4}$/, message: "blocks must be 1-5000" }, chain: chainParam },
+    output_example: { token: "USDC", count: 3, transfers: [{ from: "0x…", to: "0x…", amount: 12.5, block: 39123400, tx: "0x…" }] },
+    run: async (q) => {
+      const chain = (q.chain || "base").toLowerCase(), c = CHAINS[chain].client;
+      const t = (ADDR.test(q.token) ? q.token : STABLES[chain]?.[q.token.toUpperCase()]) as Address; if (!t) return null;
+      const n = BigInt(Math.min(5000, Math.max(1, Number(q.blocks || 1000)))); const head = await c.getBlockNumber();
+      const ev = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+      const dec = Number(await c.readContract({ address: t, abi: ERC20, functionName: "decimals" }).catch(() => 18));
+      const range = { address: t, event: ev, fromBlock: head - n + 1n, toBlock: head };
+      const logs: any[] = q.address
+        ? [...(await c.getLogs({ ...range, args: { from: q.address as Address } })), ...(await c.getLogs({ ...range, args: { to: q.address as Address } }))].sort((a, b) => Number(a.blockNumber - b.blockNumber))
+        : await c.getLogs(range);
+      return { chain, token_address: t, wallet: q.address ?? null, from_block: Number(head - n + 1n), to_block: Number(head), count: logs.length, truncated: logs.length > 200,
+        transfers: logs.slice(-200).reverse().map((l) => ({ from: l.args.from, to: l.args.to, amount: Number(l.args.value) / 10 ** dec, block: Number(l.blockNumber), tx: l.transactionHash })), as_of: now() };
+    },
+  },
+  {
+    path: "/contract-info", price: "$0.003", label: "Contract introspection",
+    description: "Contract introspection: is this address a contract, an EIP-7702 wallet or a plain wallet; bytecode size; token metadata (name, symbol, decimals, supply); ERC-721/1155/165 support; and EIP-1967 proxy implementation, in one call. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.003, no API key.",
+    params: { address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… address" }, chain: chainParam },
+    output_example: { kind: "contract", bytecode_bytes: 1855, token: { name: "USD Coin", symbol: "USDC", decimals: 6 }, interfaces: { erc165: false }, proxy: { implementation: "0x2Ce6…" } },
+    run: async (q) => {
+      const c = ch(q).client, a = q.address as Address;
+      const code: string = (await c.getCode({ address: a })) ?? "0x";
+      const kind = code === "0x" ? "wallet" : code.toLowerCase().startsWith("0xef0100") && code.length === 48 ? "eip7702_wallet" : "contract";
+      if (kind !== "contract") return { chain: (q.chain || "base").toLowerCase(), address: a, kind, bytecode_bytes: (code.length - 2) / 2, ...(kind === "eip7702_wallet" ? { delegate: "0x" + code.slice(8) } : {}), as_of: now() };
+      const r = (fn: string, abi: any, args: any[] = []) => c.readContract({ address: a, abi, functionName: fn, args }).catch(() => null);
+      const [name, symbol, decimals, supply, i165, i721, i1155, impl, admin, beacon] = await Promise.all([
+        r("name", ERC20N), r("symbol", ERC20), r("decimals", ERC20), r("totalSupply", ERC20S),
+        r("supportsInterface", ERC165, ["0x01ffc9a7"]), r("supportsInterface", ERC165, ["0x80ac58cd"]), r("supportsInterface", ERC165, ["0xd9b67a26"]),
+        c.getStorageAt({ address: a, slot: SLOT_IMPL }).catch(() => null), c.getStorageAt({ address: a, slot: SLOT_ADMIN }).catch(() => null), c.getStorageAt({ address: a, slot: SLOT_BEACON }).catch(() => null),
+      ]);
+      const slotAddr = (v: any) => (v && BigInt(v) !== 0n ? "0x" + String(v).slice(-40) : null);
+      const minimal = /^0x363d3d373d3d3d363d73([a-f0-9]{40})5af43d82803e903d91602b57fd5bf3$/i.exec(code);
+      return { chain: (q.chain || "base").toLowerCase(), address: a, kind, bytecode_bytes: (code.length - 2) / 2,
+        token: symbol || name ? { name, symbol, decimals: decimals == null ? null : Number(decimals), total_supply_raw: supply == null ? null : (supply as bigint).toString() } : null,
+        interfaces: { erc165: i165 === true, erc721: i721 === true, erc1155: i1155 === true },
+        proxy: { eip1967_implementation: slotAddr(impl), eip1967_admin: slotAddr(admin), eip1967_beacon: slotAddr(beacon), eip1167_target: minimal ? "0x" + minimal[1] : null }, as_of: now() };
+    },
+  },
+  {
+    path: "/total-supply", price: "$0.002", label: "Token total supply",
+    description: "Token total supply of any ERC-20 or ERC-721 contract, raw and in whole tokens, with symbol and decimals. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { token: { required: true, example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", pattern: ADDR, message: "token must be a 0x… contract" }, chain: chainParam },
+    output_example: { token: "AERO", total_supply: 2008752775.33, raw: "2008752775327773745982212451", decimals: 18 },
+    run: async (q) => {
+      const c = ch(q).client, a = q.token as Address;
+      const [s, d, sym] = await Promise.all([c.readContract({ address: a, abi: ERC20S, functionName: "totalSupply" }), c.readContract({ address: a, abi: ERC20, functionName: "decimals" }).catch(() => 0), c.readContract({ address: a, abi: ERC20, functionName: "symbol" }).catch(() => null)]);
+      return { chain: (q.chain || "base").toLowerCase(), token_address: a, token: sym, total_supply: Number(s) / 10 ** Number(d), raw: (s as bigint).toString(), decimals: Number(d), as_of: now() };
+    },
+  },
+  {
+    path: "/tx-details", price: "$0.003", label: "Transaction details",
+    description: "Transaction details by hash: from, to, value, nonce, gas limit and price, input data, block and position, on Base, Ethereum, Arbitrum, Optimism or Polygon. $0.003, no API key.",
+    params: { hash: { required: true, example: "0x0c07851e2196dcef7a31578f88ffc80aaa8e2b93c8341adab2593e418c82f196", pattern: /^0x[a-fA-F0-9]{64}$/, message: "hash must be a 0x… 32-byte transaction hash" }, chain: chainParam },
+    output_example: { hash: "0x0c07…", from: "0x625d…", to: "0x8335…", value_native: 0, nonce: 12, block: 39123456, input_selector: "0xe3ee160e" },
+    run: async (q) => {
+      const tx = await ch(q).client.getTransaction({ hash: q.hash as Hex }).catch(() => null);
+      if (!tx) return { hash: q.hash, found: false, detail: "No such transaction on this chain.", as_of: now() };
+      return { chain: (q.chain || "base").toLowerCase(), hash: q.hash, found: true, from: tx.from, to: tx.to, value_native: Number(tx.value) / 1e18, nonce: tx.nonce, type: tx.type,
+        gas_limit: Number(tx.gas), gas_price_gwei: tx.gasPrice == null ? null : Number(tx.gasPrice) / 1e9, max_fee_gwei: tx.maxFeePerGas == null ? null : Number(tx.maxFeePerGas) / 1e9,
+        block: tx.blockNumber == null ? null : Number(tx.blockNumber), index: tx.transactionIndex, input_selector: tx.input.length >= 10 ? tx.input.slice(0, 10) : null, input: tx.input.slice(0, 2000), as_of: now() };
+    },
+  },
+  {
+    path: "/tx-receipt", price: "$0.003", label: "Transaction receipt",
+    description: "Transaction receipt: success or failure, gas used, effective gas price, fee, contract created and every event log (address, topics, data) for a transaction hash. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.003, no API key.",
+    params: { hash: { required: true, example: "0x0c07851e2196dcef7a31578f88ffc80aaa8e2b93c8341adab2593e418c82f196", pattern: /^0x[a-fA-F0-9]{64}$/, message: "hash must be a 0x… 32-byte transaction hash" }, chain: chainParam },
+    output_example: { status: "success", gas_used: 86262, fee_native: 0.00000086, logs: [{ address: "0x8335…", topics: ["0xddf2…"], data: "0x…" }] },
+    run: async (q) => {
+      const rc = await ch(q).client.getTransactionReceipt({ hash: q.hash as Hex }).catch(() => null);
+      if (!rc) return { hash: q.hash, found: false, detail: "No receipt: the transaction is unknown or still pending.", as_of: now() };
+      return { chain: (q.chain || "base").toLowerCase(), hash: q.hash, found: true, status: rc.status, block: Number(rc.blockNumber), from: rc.from, to: rc.to, contract_created: rc.contractAddress ?? null,
+        gas_used: Number(rc.gasUsed), effective_gas_price_gwei: Number(rc.effectiveGasPrice) / 1e9, fee_native: (Number(rc.gasUsed) * Number(rc.effectiveGasPrice)) / 1e18,
+        log_count: rc.logs.length, logs: rc.logs.slice(0, 100).map((l: any) => ({ address: l.address, topics: l.topics, data: l.data.slice(0, 1000), index: l.logIndex })), as_of: now() };
+    },
+  },
+  {
+    path: "/erc721-tokens", price: "$0.004", label: "NFTs owned in a collection",
+    description: "NFTs a wallet owns in a collection: every ERC-721 token ID the wallet holds (via tokenOfOwnerByIndex, up to 200), plus its balance. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.004, no API key.",
+    params: { owner: { required: true, example: "0x29469395eAf6f95920E59F858042f0e28D98a20B", pattern: ADDR, message: "owner must be a 0x… wallet" }, contract: { required: true, example: "0x524cAB2ec69124574082676e6F654a18df49A048", pattern: ADDR, message: "contract must be a 0x… ERC-721 collection" }, chain: { ...chainParam, example: "eth" } },
+    output_example: { owner: "0x2946…", collection: "LilPudgys", balance: 3, token_ids: ["101", "2077", "4410"] },
+    run: async (q) => {
+      const c = ch(q).client, a = q.contract as Address, o = q.owner as Address;
+      const [bal, name] = await Promise.all([c.readContract({ address: a, abi: NFT721, functionName: "balanceOf", args: [o] }), c.readContract({ address: a, abi: NFT, functionName: "name" }).catch(() => null)]);
+      const n = Math.min(200, Number(bal));
+      const ids = await Promise.all(Array.from({ length: n }, (_, i) => c.readContract({ address: a, abi: NFT721, functionName: "tokenOfOwnerByIndex", args: [o, BigInt(i)] }).then((x: bigint) => x.toString()).catch(() => null)));
+      const enumerable = n === 0 || ids.some((x) => x != null);
+      return { chain: (q.chain || "base").toLowerCase(), owner: o, contract: a, collection: name, balance: Number(bal), token_ids: ids.filter(Boolean),
+        enumerable, note: enumerable ? null : "This collection does not support tokenOfOwnerByIndex, so only the balance is known.", truncated: Number(bal) > 200, as_of: now() };
+    },
+  },
+  {
+    path: "/chain-id", price: "$0.0005", label: "Chain ID",
+    description: "Chain ID (EIP-155) of Base, Ethereum, Arbitrum, Optimism or Polygon, confirmed live from the network: check which chain you are on before signing. $0.0005, no API key.",
+    params: { chain: chainParam },
+    output_example: { chain: "base", chain_id: 8453, hex: "0x2105" },
+    run: async (q) => { const id = await ch(q).client.getChainId(); return { chain: (q.chain || "base").toLowerCase(), chain_id: id, hex: "0x" + id.toString(16), as_of: now() }; },
+  },
+  {
+    path: "/contract-code", price: "$0.001", label: "Contract bytecode",
+    description: "Contract bytecode check: is there code at this address, its size and keccak hash, and the bytecode itself (up to 24 KB). Base, Ethereum, Arbitrum, Optimism, Polygon. $0.001, no API key.",
+    params: { address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… address" }, chain: chainParam },
+    output_example: { is_contract: true, bytes: 1855, code_hash: "0x…", bytecode: "0x60806040…" },
+    run: async (q) => {
+      const code: string = (await ch(q).client.getCode({ address: q.address as Address })) ?? "0x";
+      const { keccak256 } = await import("viem");
+      return { chain: (q.chain || "base").toLowerCase(), address: q.address, is_contract: code !== "0x" && !(code.toLowerCase().startsWith("0xef0100") && code.length === 48), bytes: (code.length - 2) / 2,
+        code_hash: code === "0x" ? null : keccak256(code as Hex), bytecode: code.slice(0, 2 + 49_152), as_of: now() };
+    },
+  },
+  {
+    path: "/estimate-gas", price: "$0.002", label: "Gas estimate",
+    description: "Gas estimate for a transaction before signing: gas units, and the cost in native coin and USD at the current gas price. Give from, to, calldata and value. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { from: { required: true, example: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", pattern: ADDR, message: "from must be a 0x… address" }, to: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "to must be a 0x… address" },
+      data: { example: "0xa9059cbb000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000000f4240", pattern: HEX, message: "data must be 0x-prefixed hex" }, value: { example: "0", pattern: /^\d+(\.\d+)?$/ }, chain: chainParam },
+    output_example: { gas: 45223, gas_price_gwei: 0.006, cost_native: 0.00000027, cost_usd: 0.0005 },
+    run: async (q) => {
+      const chain = (q.chain || "base").toLowerCase(), c = CHAINS[chain].client;
+      const tx: any = { account: q.from as Address, to: q.to as Address, data: (q.data || "0x") as Hex, value: BigInt(Math.round(Number(q.value || "0") * 1e9)) * 10n ** 9n };
+      try {
+        const [gas, gp, px] = await Promise.all([c.estimateGas(tx), c.getGasPrice(), cryptoPriceUsd(chain === "polygon" ? "POL" : "ETH")]);
+        const cost = (Number(gas) * Number(gp)) / 1e18;
+        return { chain, gas: Number(gas), gas_price_gwei: Number(gp) / 1e9, cost_native: cost, cost_usd: px == null ? null : Number((cost * px).toFixed(6)), note: "L2 costs exclude the L1 data fee.", as_of: now() };
+      } catch (e: any) { return { chain, gas: null, would_revert: true, reason: revertReason(e) ?? String(e?.shortMessage ?? "estimate failed").slice(0, 200), as_of: now() }; }
+    },
+  },
+  {
+    path: "/erc1155-balance", price: "$0.002", label: "ERC-1155 balance",
+    description: "ERC-1155 balance: how many copies of a token ID a wallet holds in a multi-token contract. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { owner: { required: true, example: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", pattern: ADDR, message: "owner must be a 0x… wallet" }, contract: { required: true, example: "0x76BE3b62873462d2142405439777e971754E8E77", pattern: ADDR, message: "contract must be a 0x… ERC-1155 contract" }, tokenId: { required: true, example: "10419", pattern: /^\d{1,78}$/, message: "tokenId must be a whole number" }, chain: { ...chainParam, example: "eth" } },
+    output_example: { owner: "0xd8dA…", contract: "0x76BE…", token_id: "10419", balance: "0" },
+    run: async (q) => {
+      const b = await ch(q).client.readContract({ address: q.contract as Address, abi: NFT1155, functionName: "balanceOf", args: [q.owner as Address, BigInt(q.tokenId)] });
+      return { chain: (q.chain || "base").toLowerCase(), owner: q.owner, contract: q.contract, token_id: q.tokenId, balance: (b as bigint).toString(), as_of: now() };
+    },
+  },
+  {
+    path: "/storage-slot", price: "$0.002", label: "Read a storage slot",
+    description: "Read a raw storage slot from any contract (eth_getStorageAt): the 32-byte value as hex, as a number and as an address. For proxies, admin keys and packed state. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… contract" }, slot: { required: true, example: "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc", pattern: /^(0x[a-fA-F0-9]{1,64}|\d{1,78})$/, message: "slot must be hex or a decimal number" }, chain: chainParam },
+    output_example: { slot: "0x3608…2bbc", value: "0x0000…7d19fd779", as_number: "251…", as_address: "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779" },
+    run: async (q) => {
+      const slot = (q.slot.startsWith("0x") ? "0x" + q.slot.slice(2).padStart(64, "0") : "0x" + BigInt(q.slot).toString(16).padStart(64, "0")) as Hex;
+      const v: string = (await ch(q).client.getStorageAt({ address: q.address as Address, slot })) ?? "0x" + "0".repeat(64);
+      return { chain: (q.chain || "base").toLowerCase(), address: q.address, slot, value: v, as_number: BigInt(v).toString(), as_address: "0x" + v.slice(-40), as_of: now() };
+    },
+  },
+  {
+    path: "/proxy-detect", price: "$0.002", label: "Proxy detection",
+    description: "Proxy detection: is this contract upgradeable? Reads the EIP-1967 implementation, admin and beacon slots, the legacy OpenZeppelin slot and EIP-1167 minimal-proxy bytecode, and names the pattern. An upgradeable token can change its rules later. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… contract" }, chain: chainParam },
+    output_example: { is_proxy: true, pattern: "EIP-1967 transparent/UUPS", implementation: "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", admin: "0x…" },
+    run: async (q) => {
+      const c = ch(q).client, a = q.address as Address;
+      const [code, impl, admin, beacon, oz] = await Promise.all([c.getCode({ address: a }), c.getStorageAt({ address: a, slot: SLOT_IMPL }), c.getStorageAt({ address: a, slot: SLOT_ADMIN }), c.getStorageAt({ address: a, slot: SLOT_BEACON }), c.getStorageAt({ address: a, slot: SLOT_OZ_LEGACY })]);
+      const s = (v: any) => (v && BigInt(v) !== 0n ? "0x" + String(v).slice(-40) : null);
+      const minimal = /^0x363d3d373d3d3d363d73([a-f0-9]{40})5af43d82803e903d91602b57fd5bf3$/i.exec(String(code ?? ""));
+      const implementation = s(impl) ?? s(oz) ?? (minimal ? "0x" + minimal[1] : null);
+      const pattern = s(impl) ? (s(admin) ? "EIP-1967 transparent proxy" : "EIP-1967 (UUPS or transparent)") : s(beacon) ? "EIP-1967 beacon proxy" : s(oz) ? "OpenZeppelin legacy proxy" : minimal ? "EIP-1167 minimal proxy (clone, not upgradeable)" : null;
+      return { chain: (q.chain || "base").toLowerCase(), address: a, is_contract: !!code && code !== "0x", is_proxy: !!pattern, pattern, implementation, admin: s(admin), beacon: s(beacon),
+        upgradeable: !!pattern && !minimal, as_of: now() };
+    },
+  },
+  {
+    path: "/network-info", price: "$0.0005", label: "Network info",
+    description: "Network info: chain ID, block height, gas price and how old the chain head is, for Base, Ethereum, Arbitrum, Optimism or Polygon in one cheap call. $0.0005, no API key.",
+    params: { chain: chainParam },
+    output_example: { chain: "base", chain_id: 8453, block: 39123456, gas_price_gwei: 0.006, head_age_seconds: 1 },
+    run: async (q) => {
+      const c = ch(q).client;
+      const [id, b, gp] = await Promise.all([c.getChainId(), c.getBlock({ blockTag: "latest" }), c.getGasPrice()]);
+      return { chain: (q.chain || "base").toLowerCase(), chain_id: id, block: Number(b.number), gas_price_gwei: Number(gp) / 1e9, head_age_seconds: Math.max(0, Math.round(Date.now() / 1000 - Number(b.timestamp))), as_of: now() };
+    },
+  },
+  {
+    path: "/nft-owner", price: "$0.001", label: "NFT owner",
+    description: "NFT owner: the current owner of an ERC-721 token ID (ownerOf). Base, Ethereum, Arbitrum, Optimism, Polygon. $0.001, no API key.",
+    params: { contract: { required: true, example: "0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D", pattern: ADDR, message: "contract must be a 0x… ERC-721 contract" }, tokenId: { required: true, example: "1", pattern: /^\d{1,78}$/, message: "tokenId must be a whole number" }, chain: { ...chainParam, example: "eth" } },
+    output_example: { contract: "0xBC4C…", token_id: "1", owner: "0x46EF…" },
+    run: async (q) => {
+      const o = await ch(q).client.readContract({ address: q.contract as Address, abi: NFT, functionName: "ownerOf", args: [BigInt(q.tokenId)] }).catch(() => null);
+      if (!o) return { contract: q.contract, token_id: q.tokenId, owner: null, detail: "ownerOf failed: the token does not exist, was burned, or this is not ERC-721.", as_of: now() };
+      return { chain: (q.chain || "base").toLowerCase(), contract: q.contract, token_id: q.tokenId, owner: o, as_of: now() };
+    },
+  },
+
 ];
 
 // ─── Helpers for batch 2 ─────────────────────────────────────────────────────
@@ -1021,6 +1241,30 @@ function moonPhase(date: Date) {
   const illum = Math.round(((1 - Math.cos((2 * Math.PI * age) / synodic)) / 2) * 100);
   const names = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent"];
   return { phase: names[Math.floor(((age / synodic) * 8 + 0.5) % 8)], illumination_pct: illum, age_days: Number(age.toFixed(1)) };
+}
+
+// ─── Helpers for batch 4 ─────────────────────────────────────────────────────
+const ERC20B = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+const ERC20N = parseAbi(["function name() view returns (string)"]);
+const ERC20S = parseAbi(["function totalSupply() view returns (uint256)"]);
+const ERC165 = parseAbi(["function supportsInterface(bytes4) view returns (bool)"]);
+const NFT721 = parseAbi(["function balanceOf(address) view returns (uint256)", "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)"]);
+const NFT1155 = parseAbi(["function balanceOf(address,uint256) view returns (uint256)"]);
+const SLOT_IMPL = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc" as Hex;
+const SLOT_ADMIN = "0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103" as Hex;
+const SLOT_BEACON = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50" as Hex;
+const SLOT_OZ_LEGACY = "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3" as Hex;
+
+// Esplora (mempool.space, then Blockstream): same API, two operators, so one refusing a shared
+// hosting IP does not take the Bitcoin tools down.
+async function esplora(path: string): Promise<(globalThis.Response & { source: string }) | null> {
+  for (const [base, source] of [["https://mempool.space/api", "mempool.space"], ["https://blockstream.info/api", "blockstream.info"]] as const) {
+    try {
+      const r = await fetch(base + path, { signal: AbortSignal.timeout(10_000), headers: { "user-agent": "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)" } });
+      if (r.ok || r.status === 404 || r.status === 400) return Object.assign(r, { source });
+    } catch { /* next operator */ }
+  }
+  return null;
 }
 
 // A compact disposable-email list (the most common throwaway providers).
