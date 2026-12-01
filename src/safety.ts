@@ -122,7 +122,7 @@ async function fetchText(url: string): Promise<string> {
 // Merge order = precedence on overlap (last wins): ScamSniffer < MyEtherWallet < OFAC, so the most
 // severe/specific label survives. Rebuilt per call from the three SWR-cached sources (~3.3k Map.set,
 // sub-millisecond). Returns null only when ALL three failed to load (so "source consulted" stays honest).
-async function knownBadMap(): Promise<Map<string, { src: string; reason: string }> | null> {
+export async function knownBadMap(): Promise<Map<string, { src: string; reason: string }> | null> {
   const [mew, ss, ofac] = await Promise.all([
     cached("badlist:mew", () => getJson(MEW_DARKLIST_URL)).catch(() => null),
     cached("badlist:scamsniffer", () => getJson(SCAMSNIFFER_URL)).catch(() => null),
