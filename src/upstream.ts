@@ -26,6 +26,10 @@ const PROBES: Probe[] = [
   { name: "open-meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m", feeds: "/weather/consensus, /wx/ag, /wx/storm" },
   { name: "dexscreener", url: "https://api.dexscreener.com/latest/dex/tokens/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", feeds: "/vet, /screen, /token/risk, /onchain/token" },
   { name: "coingecko", url: "https://api.coingecko.com/api/v3/ping", feeds: "/price, /markets" },
+  { name: "nominatim", url: "https://nominatim.openstreetmap.org/search?q=Austin&format=jsonv2&limit=1", feeds: "/geocode, /reverse-geocode, /weather-now, /weather-forecast (city)" },
+  { name: "photon", url: "https://photon.komoot.io/api/?q=Austin&limit=1", feeds: "geocoding fallback" },
+  { name: "met-norway", url: "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=30.27&lon=-97.74", feeds: "/weather-now, /weather-forecast" },
+  { name: "mempool.space", url: "https://mempool.space/api/blocks/tip/height", feeds: "/bitcoin-* (falls back to blockstream.info)" },
 ];
 
 export type UpstreamStatus = {
@@ -43,7 +47,7 @@ async function probeOne(p: Probe): Promise<UpstreamStatus> {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 6000);
   try {
-    const r = await fetch(p.url, { signal: ctl.signal });
+    const r = await fetch(p.url, { signal: ctl.signal, headers: { "user-agent": "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)" } });
     const body = await r.text();
     if (!r.ok) {
       return { name: p.name, status: "degraded", detail: `HTTP ${r.status}`, feeds: p.feeds };
