@@ -34,6 +34,10 @@ export const DEFAULT_PRICES = {
   // token judgment
   PRICE_VET: "$0.02",
   PRICE_VERDICT: "$0.01",
+  PRICE_GAS: "$0.001",
+  PRICE_TX_STATUS: "$0.001",
+  PRICE_TOKEN_INFO: "$0.001",
+  PRICE_URL_MD: "$0.002",
   PRICE_ONCHAIN_SAFETY: "$0.05",
   PRICE_SCREEN: "$0.05",
   PRICE_TOKEN_WASH: "$0.03",

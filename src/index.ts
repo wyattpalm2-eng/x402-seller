@@ -24,6 +24,7 @@ import { cryptoRouter, cryptoRoutes, cryptoCatalog, validateOnchain } from "./cr
 import { safetyRouter, safetyRoutes, safetyCatalog, validateSafety } from "./safety.js";
 import { derivsRouter, derivsRoutes, derivsCatalog, validateDerivs } from "./derivs.js";
 import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./screen.js";
+import { utilitiesRouter, utilitiesRoutes, utilitiesCatalog, validateUtilities, UTILITY_PATHS } from "./utilities.js";
 import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet, VERDICT_ALIASES } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
@@ -120,6 +121,7 @@ const CATALOG = [
   ...historyCatalog,
   ...derivsCatalog,
   ...screenCatalog,
+  ...utilitiesCatalog,
   ...compositesCatalog,
   ...alphaCatalog,
   ...weatherCatalog,
@@ -207,6 +209,7 @@ const routes = {
   ...historyRoutes,
   ...derivsRoutes,
   ...screenRoutes,
+  ...utilitiesRoutes,
   ...compositesRoutes,
   ...alphaRoutes,
   ...weatherRoutes,
@@ -876,6 +879,7 @@ app.use((req, res, next) => {
   else if (req.path.startsWith("/onchain/")) err = validateOnchain(req.path, q);
   else if (req.path === "/derivs") err = validateDerivs(q);
   else if (req.path === "/screen") err = validateScreen(q);
+  else if (UTILITY_PATHS.has(req.path)) err = validateUtilities(req.path, q);
   else if (req.path === "/vet") err = validateVet(q);
   else if (req.path === "/verdict" || VERDICT_ALIASES.some((a) => a.path === req.path)) err = validateVerdict(q);
   else if (req.path === "/brief") err = validateBrief(q);
@@ -905,6 +909,7 @@ app.use(historyRouter); // /onchain/liquidity
 app.use(cryptoRouter);
 app.use(derivsRouter);
 app.use(screenRouter);
+app.use(utilitiesRouter);
 app.use(compositesRouter);
 app.use(alphaRouter);
 app.use(weatherRouter);
