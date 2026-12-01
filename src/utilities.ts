@@ -171,7 +171,10 @@ const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", 
 td.remove(["script", "style", "noscript", "iframe", "svg", "form"] as any);
 export async function urlToMarkdown(url: string) {
   const r: any = await (web as any).web(url, "GET");
-  if (r.status >= 400) return { url, status: r.status, error: "page_returned_error", detail: `The page answered HTTP ${r.status}.` };
+  const raw = String(r.body ?? "");
+  // Error pages and bot walls are not the page: return nothing, which serve() answers as an
+  // uncharged 404 with the route's explanation.
+  if (r.status >= 400 || /just a moment|cf-chl|challenge-platform|attention required/i.test(raw.slice(0, 5000))) return null;
   const ct = String(r.contentType || "").toLowerCase();
   if (!ct.includes("html")) {
     const body = String(r.body ?? "");
@@ -234,7 +237,7 @@ utilitiesRouter.get("/token-info", (req: Request, res: Response) => {
 utilitiesRouter.get("/url-to-markdown", (req: Request, res: Response) => {
   const url = String(req.query.url ?? "");
   return serve(res, "GET /url-to-markdown", priceToUsd(PRICE_URL_MD), url.slice(0, 40), () => (url ? urlToMarkdown(url) : Promise.resolve(null)),
-    "usage: /url-to-markdown?url=https://example.com/article");
+    "No content: the url is missing, the page answered an error, or the site blocks automated access (e.g. a Cloudflare bot check). You were not charged. usage: /url-to-markdown?url=https://example.com/article");
 });
 
 // ─── x402 + catalog + discovery ──────────────────────────────────────────────

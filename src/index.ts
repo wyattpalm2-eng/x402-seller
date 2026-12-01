@@ -25,6 +25,7 @@ import { safetyRouter, safetyRoutes, safetyCatalog, validateSafety } from "./saf
 import { derivsRouter, derivsRoutes, derivsCatalog, validateDerivs } from "./derivs.js";
 import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./screen.js";
 import { utilitiesRouter, utilitiesRoutes, utilitiesCatalog, validateUtilities, UTILITY_PATHS } from "./utilities.js";
+import { toolsRouter, toolsRoutes, toolsCatalog, validateTools, TOOL_PATHS } from "./tools.js";
 import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet, VERDICT_ALIASES } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
@@ -122,6 +123,7 @@ const CATALOG = [
   ...derivsCatalog,
   ...screenCatalog,
   ...utilitiesCatalog,
+  ...toolsCatalog,
   ...compositesCatalog,
   ...alphaCatalog,
   ...weatherCatalog,
@@ -210,6 +212,7 @@ const routes = {
   ...derivsRoutes,
   ...screenRoutes,
   ...utilitiesRoutes,
+  ...toolsRoutes,
   ...compositesRoutes,
   ...alphaRoutes,
   ...weatherRoutes,
@@ -880,6 +883,7 @@ app.use((req, res, next) => {
   else if (req.path === "/derivs") err = validateDerivs(q);
   else if (req.path === "/screen") err = validateScreen(q);
   else if (UTILITY_PATHS.has(req.path)) err = validateUtilities(req.path, q);
+  else if (TOOL_PATHS.has(req.path)) err = validateTools(req.path, q);
   else if (req.path === "/vet") err = validateVet(q);
   else if (req.path === "/verdict" || VERDICT_ALIASES.some((a) => a.path === req.path)) err = validateVerdict(q);
   else if (req.path === "/brief") err = validateBrief(q);
@@ -910,6 +914,7 @@ app.use(cryptoRouter);
 app.use(derivsRouter);
 app.use(screenRouter);
 app.use(utilitiesRouter);
+app.use(toolsRouter);
 app.use(compositesRouter);
 app.use(alphaRouter);
 app.use(weatherRouter);

@@ -16,6 +16,7 @@ import { labeled } from "./keywords.js";
 import { RETIRED_PATHS } from "./licensing.js";
 import { batchDiscovery } from "./batch.js";
 import { utilitiesDiscovery } from "./utilities.js";
+import { toolsDiscovery } from "./tools.js";
 import { stableDiscovery } from "./stable.js";
 import { trustDiscovery } from "./trust.js";
 import { scoreboardDiscovery } from "./scoreboard.js";
@@ -169,6 +170,7 @@ export const ENDPOINTS: Endpoint[] = [
   washDiscovery,
   ...batchDiscovery,
   ...(utilitiesDiscovery as any[]),
+  ...(toolsDiscovery as any[]),
   ...stableDiscovery,
   trustDiscovery,
   scoreboardDiscovery,

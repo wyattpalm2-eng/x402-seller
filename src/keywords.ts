@@ -39,6 +39,10 @@ export const LABELS: Record<string, string> = {
   "/tx-status": "Transaction status:",
   "/token-info": "Token info:",
   "/url-to-markdown": "URL to markdown:",
+  "/wallet-balance": "Wallet balance API:",
+  "/resolve-name": "Resolve ENS and Basenames:",
+  "/domain-check": "Domain check / phishing check:",
+  "/url-metadata": "URL metadata / link preview:",
 };
 
 const norm = (p: string) => p.replace(/\{(\w+)\}/g, ":$1");
