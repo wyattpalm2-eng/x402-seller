@@ -1965,3 +1965,41 @@ export const toolkitDiscovery = TOOLS.map((tool) => ({
 
 /** Labels for keywords.ts: each description already opens with its search words. */
 export const TOOLKIT_LABELS = Object.fromEntries(TOOLS.map((tool) => [tool.path, tool.description.split(":")[0] + ":"]));
+
+// ─── Live self-test (/toolkit/status, free) ──────────────────────────────────
+// Tools that pass on a laptop can fail on Render: its shared IP is refused by some sources
+// (Nominatim, Photon, mempool.space were, on 2026-12-01). Every 6 hours the server runs each tool's
+// own example in-process and publishes pass/fail, so a broken paid route is visible before a buyer
+// hits it. Nothing is charged; nothing about callers is recorded.
+type StatusRow = { path: string; ok: boolean; ms: number; error?: string };
+let STATUS: { at: string; passed: number; failed: number; tools: StatusRow[] } | null = null;
+let statusRunning = false;
+export async function runToolkitSelftest(): Promise<void> {
+  if (statusRunning) return;
+  statusRunning = true;
+  try {
+    const rows: StatusRow[] = [];
+    for (const tool of TOOLS) {
+      const q: Record<string, string> = {};
+      for (const [k, p] of Object.entries(tool.params)) { const v = p.example ?? p.default; if (v !== undefined) q[k] = v; }
+      const t0 = Date.now();
+      try {
+        const r = await Promise.race([tool.run(q), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout after 25s")), 25_000))]);
+        const ok = r != null && !(r as any).error;
+        rows.push({ path: tool.path, ok, ms: Date.now() - t0, ...(ok ? {} : { error: r == null ? "no answer" : String((r as any).error) }) });
+      } catch (e: any) {
+        rows.push({ path: tool.path, ok: false, ms: Date.now() - t0, error: String(e?.shortMessage ?? e?.message ?? e).slice(0, 160) });
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    STATUS = { at: new Date().toISOString(), passed: rows.filter((r) => r.ok).length, failed: rows.filter((r) => !r.ok).length, tools: rows };
+    console.log(`[toolkit] self-test: ${STATUS.passed}/${rows.length} passed${STATUS.failed ? "; failing: " + rows.filter((r) => !r.ok).map((r) => r.path).join(", ") : ""}`);
+  } finally { statusRunning = false; }
+}
+export function startToolkitSelftest(): void {
+  setTimeout(() => void runToolkitSelftest(), 90_000).unref?.();
+  setInterval(() => void runToolkitSelftest(), 6 * 3600 * 1000).unref?.();
+}
+export function toolkitStatus() {
+  return STATUS ?? { status: "running", detail: "the first self-test runs about 90 seconds after a restart and takes a few minutes" };
+}

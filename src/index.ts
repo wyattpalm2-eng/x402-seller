@@ -27,7 +27,7 @@ import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./scr
 import { utilitiesRouter, utilitiesRoutes, utilitiesCatalog, validateUtilities, UTILITY_PATHS } from "./utilities.js";
 import { toolsRouter, toolsRoutes, toolsCatalog, validateTools, TOOL_PATHS } from "./tools.js";
 import { tools2Router, tools2Routes, tools2Catalog, validateTools2, TOOLS2_PATHS } from "./tools2.js";
-import { toolkitRouter, toolkitRoutes, toolkitCatalog, validateToolkit, TOOLKIT_PATHS } from "./toolkit.js";
+import { toolkitRouter, toolkitRoutes, toolkitCatalog, validateToolkit, TOOLKIT_PATHS, startToolkitSelftest, toolkitStatus } from "./toolkit.js";
 import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet, VERDICT_ALIASES } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
@@ -456,6 +456,8 @@ app.get("/stats", freeRateLimit, (_req, res) => res.json(stats()));
 app.get("/sales", freeRateLimit, (_req, res) => res.json(salesLedger()));
 // FREE: x402 sellers ranked by repeat buyers (scoreboard.ts). A discovery magnet for the paid tools.
 app.get("/x402/leaderboard", freeRateLimit, (_req, res) => res.json(leaderboard()));
+// Free: every toolkit route's own example, run by the server itself every 6h (toolkit.ts).
+app.get("/toolkit/status", freeRateLimit, (_req, res) => res.json(toolkitStatus()));
 // Owner dashboard feed (dashstatus.ts): listings, weekly interest, market rank. Public data only.
 app.get("/dashboard/status", freeRateLimit, (_req, res) => res.json(dashStatus()));
 // Raw settle receipts for the truth-snapshot workflow (route, tx hash, time; no buyer data).
@@ -1047,6 +1049,7 @@ app.listen(PORT, () => {
   startTrustIndex(); // daily index of every Base x402 seller for /x402/check (trust.ts)
   startScoreboard(); // 48h on-chain demand per seller, every 12h (scoreboard.ts)
   startDashStatus(); // directory listing checks for the dashboard, every 6h (dashstatus.ts)
+  startToolkitSelftest(); // runs every toolkit tool's example on this host, every 6h (/toolkit/status)
   startTruthSignal(); // second enrollment: /signal + /brief grade their market calls (/truth/signal)
   startDemandHistory(); // snapshot /demand to a committed JSONL so the trend survives redeploys
 });
