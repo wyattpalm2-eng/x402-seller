@@ -205,7 +205,7 @@ export async function vetToken(chainKey: string, address: string) {
 // Agents want the short answer. This is /vet's full engine reduced to a letter grade, one honest
 // sentence and the three reasons that drove it, at half that price. The grade is a fixed mapping
 // from /vet's evidence, never an opinion layered on top:
-//   F  avoid (honeypot, scam flag, draining liquidity, or a fresh launch in the band that rugged ~94%)
+//   F  avoid (honeypot, scam flag, draining liquidity, or a fresh launch in the band that rugged ~95%)
 //   D  caution on a fresh launch (more than half of fresh Base launches rugged within 6h)
 //   C  caution on an established token, or too little data to judge
 //   B  clear, but with a softer flag (e.g. mintable, LP unlocked) or part of the picture missing
@@ -225,7 +225,7 @@ export function verdictFromVet(v: any) {
   if (v.verdict === "avoid") {
     grade = "F";
     oneLiner = v.security?.simulation?.is_honeypot ? `${sym} is a honeypot: it can be bought but not sold.` :
-      fresh && p != null && p >= 0.7 ? `${sym} is a fresh launch in the band where ~94% of tokens rugged within 6 hours.` :
+      fresh && p != null && p >= 0.7 ? `${sym} is a fresh launch in the band where ${surv?.observed_at_this_confidence?.rugged_pct ?? 95}% of tokens rugged within 6 hours.` :
       `${sym} fails the safety check: ${String(v.why?.[0] ?? "see reasons").replace(/^\w+: /, "")}.`;
   } else if (v.verdict === "caution") {
     grade = fresh ? "D" : "C";
@@ -339,7 +339,7 @@ function accept(price: string, description: string) {
 }
 
 export const compositesRoutes = {
-  "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go: clear / caution / avoid with reasons, from a live buy/sell simulation, contract analysis, liquidity-drain trend, wash-trading check and a rug model fit on 3,353 graded launches. When it says avoid on a fresh launch, 94% of those tokens rugged within 6h on an out-of-time test of 1,006 tokens it never saw. It never calls a fresh launch safe (about 56% of them rug), and judges established tokens on their sell simulation and taxes. See /model."),
+  "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go: clear / caution / avoid with reasons, from a live buy/sell simulation, contract analysis, liquidity-drain trend, wash-trading check and a rug model fit on 3,354 graded launches. When it says avoid on a fresh launch, 95% of those tokens rugged within 6h on an out-of-time test of 1,007 tokens it never saw. It never calls a fresh launch safe (about 56% of them rug), and judges established tokens on their sell simulation and taxes. See /model."),
   "GET /verdict": accept(PRICE_VERDICT, "Token verdict: a letter grade (A to F) and a one-line answer for any Base, EVM or Solana token, from a live buy/sell simulation, contract checks, liquidity trend and a rug model tested out of time. Includes can_sell, sell tax, 6h rug probability for fresh launches, and price/liquidity/volume. Not financial advice."),
   "GET /brief": accept(PRICE_BRIEF, "One-call market regime brief: spot + funding/OI + sentiment → risk_on/risk_off verdict"),
 };

@@ -44,7 +44,7 @@ import { serve } from "./crypto.js";
 import { priceToUsd } from "./stats.js";
 import { solanaSafetyReport, SOL_ADDR } from "./solsafety.js";
 import { verdictHonesty } from "./calib-cache.js";
-import { freshRugP, observedFor, MODEL_V2_META, isEstablished, AVOID_AT } from "./rugcal.js";
+import { freshRugRead, MODEL_V2_META, isEstablished, AVOID_RUG_PCT } from "./rugcal.js";
 import { survival } from "./survival.js";
 import { price } from "./prices.js";
 import { onchainSnapshot } from "./onchainmarket.js";
@@ -176,7 +176,7 @@ async function isReputableToken(chainId: string, addr: string): Promise<boolean>
 const DEXSCREENER_CHAINS: Record<string, string> = {
   "8453": "base", "1": "ethereum", "56": "bsc", "137": "polygon", "42161": "arbitrum", "10": "optimism",
 };
-async function dexMarket(chainId: string, addr: string): Promise<{ listed: boolean; ageDays: number | null; liquidityUsd: number | null; volume24h: number | null; staleMinutes: number | null }> {
+async function dexMarket(chainId: string, addr: string): Promise<{ listed: boolean; ageDays: number | null; liquidityUsd: number | null; volume24h: number | null; staleMinutes: number | null; priceUsd?: number | null }> {
   const slug = DEXSCREENER_CHAINS[chainId];
   if (!slug) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes: null };
   const cacheKey = `ds:${chainId}:${addr}`;
@@ -192,19 +192,19 @@ async function dexMarket(chainId: string, addr: string): Promise<{ listed: boole
     // pool's liquidity on-chain so the rug model still gets its most important input. Age is not
     // available from this source and stays null (unknown, not "old").
     const oc = await cached(`oc:tok:${addr.toLowerCase()}`, () => onchainSnapshot(addr)).catch(() => null);
-    if (oc) return { listed: true, ageDays: null, liquidityUsd: oc.liquidity_usd || null, volume24h: null, staleMinutes: null };
+    if (oc) return { listed: true, ageDays: null, liquidityUsd: oc.liquidity_usd || null, volume24h: null, staleMinutes: null, priceUsd: oc.price_usd ?? null };
   }
   const pairs = Array.isArray(j?.pairs) ? j.pairs.filter((p: any) => p?.chainId === slug) : [];
   if (!pairs.length) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes };
-  let oldestMs = Infinity, maxLiq = 0, vol = 0;
+  let oldestMs = Infinity, maxLiq = 0, vol = 0, px: number | null = null;
   for (const p of pairs) {
     const created = Number(p.pairCreatedAt); // DexScreener returns epoch MILLISECONDS
     if (Number.isFinite(created) && created > 0) oldestMs = Math.min(oldestMs, created);
     const liq = Number(p.liquidity?.usd);
-    if (Number.isFinite(liq) && liq > maxLiq) { maxLiq = liq; vol = Number(p.volume?.h24) || 0; }
+    if (Number.isFinite(liq) && liq > maxLiq) { maxLiq = liq; vol = Number(p.volume?.h24) || 0; px = Number(p.priceUsd) || null; }
   }
   const ageDays = Number.isFinite(oldestMs) ? (Date.now() - oldestMs) / 86400000 : null;
-  return { listed: true, ageDays, liquidityUsd: maxLiq || null, volume24h: vol || null, staleMinutes };
+  return { listed: true, ageDays, liquidityUsd: maxLiq || null, volume24h: vol || null, staleMinutes, priceUsd: px };
 }
 
 const EVM_ADDR = /^0x[a-fA-F0-9]{40}$/;
@@ -609,7 +609,7 @@ export async function safetyReport(chainKey: string, address: string) {
   // ── REBUILT 2026-11-30 (rugcal.ts): honest out-of-time test, one row per token. ──
   // Established tokens are outside the population the model was fit on, so they are judged on the
   // contract facts that matter. Fresh launches get "danger" only in the band that actually rugged
-  // ~94% out of time, otherwise "warning" with the measured base rate: never a confident "ok".
+  // ~95% out of time (v3, rugcal.ts), otherwise "warning" with the measured base rate: never a confident "ok".
   const holderCount = Number(t?.holder_count) || null;
   const established = isEstablished({ ageDays: dexAgeDays ?? null, holders: holderCount, liqUsd: dexLiq ?? null, trusted: trusted === true });
   const maxTax = Math.max(Number(hp?.buy_tax ?? gpBuyTax ?? 0) || 0, Number(hp?.sell_tax ?? gpSellTax ?? 0) || 0);
@@ -635,24 +635,27 @@ export async function safetyReport(chainKey: string, address: string) {
     }
   } else {
     const liqKnown = dexLiq != null && Number.isFinite(Number(dexLiq));
-    const p = liqKnown ? freshRugP(survInput as any) : null;
+    // v3 needs the ticker and price at scoring time (rugcal.ts): ticker reuse and price scale.
+    const fr = liqKnown ? freshRugRead(survInput as any, { symbol: t?.token_symbol ?? null, price_usd: dex?.priceUsd ?? null }) : null;
+    const p = fr ? fr.p : null;
     read = {
       applicable: true,
       population: "fresh launch",
       horizon_hours: 6,
       p_rug: p,
       p_survive: p != null ? Math.round((1 - p) * 1000) / 1000 : null,
-      observed_at_this_confidence: p != null ? observedFor(p) : null,
+      observed_at_this_confidence: fr?.band ?? null,
+      signals: fr?.signals ?? null,
       base_rate_pct: MODEL_V2_META.base_rug_rate_pct,
       note: p == null
         ? "liquidity could not be fetched, so no probability is given; treat as unverified"
-        : p >= AVOID_AT
-          ? "in the band where tokens actually rugged ~94% of the time on our out-of-time test"
+        : fr?.avoid
+          ? `in the band where tokens actually rugged ${AVOID_RUG_PCT}% of the time on our out-of-time test`
           : `not in the confident-rug band, which is NOT a safety rating: about ${MODEL_V2_META.base_rug_rate_pct}% of fresh Base launches we graded rugged within 6h`,
       model: MODEL_V2_META,
     };
     if (!hardTrap && !scam) {
-      verdict = p != null && p >= AVOID_AT ? "danger" : "warning";
+      verdict = fr?.avoid ? "danger" : "warning";
       risk = p != null ? Math.round(p * 100) : 60;
     }
   }
@@ -731,7 +734,7 @@ safetyRouter.get("/onchain/safety", (req: Request, res: Response) => {
 export const safetyRoutes = {
   "GET /onchain/safety": {
     accepts: [{ scheme: "exact", price: PRICE_SAFETY, network: NETWORK, payTo: getReceiveAddress() }],
-    description: "Rug and honeypot read fusing static analysis (GoPlus), a LIVE buy/sell simulation (Honeypot.is) and a rug model fit on 3,353 graded launches. Tested out of time on 1,006 tokens it never saw: when it puts a fresh launch in its avoid band, 94% of those rugged within 6h. It never calls a fresh launch safe (about 56% rug); established tokens are judged on their sell simulation and taxes. See /model.",
+    description: "Rug and honeypot read fusing static analysis (GoPlus), a LIVE buy/sell simulation (Honeypot.is) and a rug model fit on 3,354 graded launches. Tested out of time on 1,007 tokens it never saw: when it puts a fresh launch in its avoid band, 95% of those rugged within 6h. It never calls a fresh launch safe (about 56% rug); established tokens are judged on their sell simulation and taxes. See /model.",
     mimeType: "application/json",
   },
 };

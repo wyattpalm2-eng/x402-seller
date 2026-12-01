@@ -505,8 +505,10 @@ app.get("/model", freeRateLimit, (_req, res) =>
       "2026-11-30: the model below (survival-2026-08-11) advertised a walk-forward AUC of 0.954. Re-tested one row per " +
       "token and out of time on the newest 1,006 launches, it scored 0.624, and its 'safe' band (p_rug < 0.15) actually " +
       "rugged 43.6%. The row-level splits had let copies of the same token sit in both train and test. It no longer sets " +
-      "any verdict. The current model (above) scores 0.641 on that test; its avoid band rugged 93.9% (n=148), which is " +
-      "the claim we stand behind. Method: scripts/evaluate_rug.py.",
+      "any verdict. Its honest refit (2026-11-30) scored 0.641. The current model (above, 2026-12-01) adds signals the " +
+      "server knows at scoring time (ticker reuse, recent rug rate, launch hour, price scale) and scores 0.766 on the " +
+      "newest 1,007 launches it never saw; its avoid band rugged 95.2% (n=208), which is the claim we stand behind. " +
+      "Method: scripts/rug_features_v3.py.",
     previous_model: MODEL_META,
     the_finding:
       "On Base, the standard contract-safety heuristics are INVERTED. Across 1,022 graded tokens, " +
@@ -1097,8 +1099,8 @@ mint, so a full sweep of green flags is the fingerprint of a disposable memecoin
 safety.</p>
 <p style="margin:8px 0 0">We shipped that same inverted score until 2026-08-11. Our public ledger is
 what caught it — it graded our own scorer at <b>AUC 0.545</b>, a coin flip. It is now replaced by a
-model fit on those outcomes. Re-tested on 2026-11-30 one row per token and out of time, its
-<b>avoid band rugged 94%</b> (148 tokens), but it cannot certify a fresh launch as safe, so it no
+model fit on those outcomes. Re-tested one row per token and out of time on 1,007 launches it never saw, its
+<b>avoid band rugged 95%</b> (208 tokens), but it cannot certify a fresh launch as safe, so it no
 longer tries; an earlier "AUC 0.954" came from splits that leaked tokens between train and test. <a href="/model">The finding, the protocol and the calibration table</a> ·
 <a href="/track-record/raw">the raw labelled data, so you can refit it yourself</a>.</p>
 </div>

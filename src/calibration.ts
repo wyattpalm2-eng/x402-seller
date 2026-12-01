@@ -59,8 +59,9 @@ const ERAS: Array<{ from: string; label: string; why: string }> = [
       "Base: renounced tokens rugged 77.5% vs 4.8% for not-renounced, and 5+ green flags rugged 85%. Base launchpads " +
       "auto-renounce, auto-verify and auto-lock everything they mint, so a full green-flag sweep is the fingerprint " +
       "of a disposable memecoin rather than evidence of safety. Replaced by a model fit on our own outcomes. Re-tested " +
-      "2026-11-30 one row per token and out of time: its avoid band rugged 94% (n=148), but it cannot certify a fresh " +
-      "launch as safe (AUC 0.64 overall); the earlier 0.954 came from row splits that leaked tokens. See /model.",
+      "one row per token and out of time: the 2026-12-01 model scores AUC 0.77 on 1,007 launches it never saw and its " +
+      "avoid band rugged 95% (n=208), but it cannot certify a fresh launch as safe; the earlier 0.954 came from row " +
+      "splits that leaked tokens. See /model.",
   },
   {
     from: "2026-07-25T05:37:33.000Z",
