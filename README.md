@@ -1,5 +1,7 @@
 # x402-seller — rug protection for autonomous trading agents
 
+[![x402-seller MCP connector](https://glama.ai/mcp/connectors/io.github.wyattpalm2-eng/x402-seller/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.wyattpalm2-eng/x402-seller)
+
 **Live:** https://x402-seller-m8nx.onrender.com · Base mainnet · no signup, no API key — pay per call in USDC via [x402](https://github.com/coinbase/x402)
 
 Your agent is about to ape into a token. One bad ape costs its whole position.
