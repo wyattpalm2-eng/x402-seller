@@ -47,6 +47,7 @@ import { verdictHonesty } from "./calib-cache.js";
 import { freshRugP, observedFor, MODEL_V2_META, isEstablished, AVOID_AT } from "./rugcal.js";
 import { survival } from "./survival.js";
 import { price } from "./prices.js";
+import { onchainSnapshot } from "./onchainmarket.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 // Carries the survival model — see the pricing note in composites.ts.
@@ -186,6 +187,13 @@ async function dexMarket(chainId: string, addr: string): Promise<{ listed: boole
   // liquidity number is precisely what would miss a rug in progress, so it travels with the answer.
   const staleMs = servedStaleAgeMs(cacheKey);
   const staleMinutes = staleMs === null ? null : Math.round(staleMs / 60000);
+  if (j == null && chainId === "8453") {
+    // DexScreener unreachable (usually a 429 on Render's shared IP) and nothing cached: read the
+    // pool's liquidity on-chain so the rug model still gets its most important input. Age is not
+    // available from this source and stays null (unknown, not "old").
+    const oc = await cached(`oc:tok:${addr.toLowerCase()}`, () => onchainSnapshot(addr)).catch(() => null);
+    if (oc) return { listed: true, ageDays: null, liquidityUsd: oc.liquidity_usd || null, volume24h: null, staleMinutes: null };
+  }
   const pairs = Array.isArray(j?.pairs) ? j.pairs.filter((p: any) => p?.chainId === slug) : [];
   if (!pairs.length) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes };
   let oldestMs = Infinity, maxLiq = 0, vol = 0;
