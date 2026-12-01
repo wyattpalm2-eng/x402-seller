@@ -17,6 +17,7 @@
  */
 import { Router, type Request, type Response } from "express";
 import dns from "node:dns/promises";
+import { readFileSync } from "node:fs";
 import tls from "node:tls";
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, encodeFunctionData, decodeFunctionResult, decodeErrorResult, type Address, type Hex } from "viem";
 import { mainnet, base as baseChain, arbitrum, optimism, polygon } from "viem/chains";
@@ -1232,7 +1233,12 @@ export const TOOLS: Tool[] = [
     run: async (q) => {
       let j: any = await nominatim(`search?q=${encodeURIComponent(q.q)}&format=jsonv2&limit=3&addressdetails=0`);
       if (!Array.isArray(j) || !j.length) j = await photon(`api/?q=${encodeURIComponent(q.q)}&limit=3`);
-      if (!Array.isArray(j) || !j.length) return null;
+      if (!Array.isArray(j) || !j.length) {
+        const c = cityLookup(q.q);
+        if (!c) return null;
+        return { query: q.q, precision: "city", results: [{ name: c.name, lat: c.lat, lon: c.lon, type: "city", population: c.population }],
+          note: "Street-level geocoding was unavailable, so this is the matching city (cities with 15,000+ people).", attribution: "GeoNames, CC BY 4.0", as_of: now() };
+      }
       return { query: q.q, results: j.map((r: any) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), type: r.type, category: r.category, importance: r.importance })), attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
     },
   },
@@ -1244,7 +1250,11 @@ export const TOOLS: Tool[] = [
     run: async (q) => {
       let j: any = await nominatim(`reverse?lat=${q.lat}&lon=${q.lon}&format=jsonv2&addressdetails=1`);
       if (!j || j.error) { const p = await photon(`reverse?lat=${q.lat}&lon=${q.lon}`); j = p?.[0] ?? null; }
-      if (!j) return null;
+      if (!j) {
+        const c = nearestCity(Number(q.lat), Number(q.lon)); if (!c) return null;
+        return { lat: Number(q.lat), lon: Number(q.lon), precision: "nearest city", name: `${c.name}, ${c.region}, ${c.country}`, city: c.name, region: c.region, country_code: c.country.toLowerCase(),
+          distance_km: c.distance_km, note: "Street-level reverse geocoding was unavailable, so this is the nearest city with 15,000+ people.", attribution: "GeoNames, CC BY 4.0", as_of: now() };
+      }
       const a = j.address ?? {};
       return { lat: Number(q.lat), lon: Number(q.lon), name: j.display_name, road: a.road ?? null, house_number: a.house_number ?? null, city: a.city ?? a.town ?? a.village ?? null,
         region: a.state ?? null, postcode: a.postcode ?? null, country: a.country ?? null, country_code: a.country_code ?? null, attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
@@ -1813,6 +1823,8 @@ async function photon(path: string): Promise<any[] | null> {
 async function placeFor(q: Record<string, string>): Promise<{ lat: number; lon: number; name: string; source: string } | null> {
   if (q.lat && q.lon) { const lat = Number(q.lat), lon = Number(q.lon); return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, name: `${lat}, ${lon}`, source: "coordinates" } : null; }
   if (!q.city) return null;
+  const off = cityLookup(q.city);
+  if (off) return { lat: off.lat, lon: off.lon, name: off.name, source: "GeoNames (CC BY 4.0)" };
   const j: any = await nominatim(`search?q=${encodeURIComponent(q.city)}&format=jsonv2&limit=1`);
   if (Array.isArray(j) && j[0]) return { lat: Number(j[0].lat), lon: Number(j[0].lon), name: j[0].display_name, source: "OpenStreetMap Nominatim (ODbL)" };
   const p = await photon(`api/?q=${encodeURIComponent(q.city)}&limit=1`);
@@ -1841,6 +1853,42 @@ function parseCsv(text: string): string[][] {
   }
   if (cur || row.length) { row.push(cur); rows.push(row); }
   return rows;
+}
+
+// ─── Offline city gazetteer (GeoNames cities15000, CC BY 4.0) ────────────────
+// Render's shared IP is refused by Nominatim (HTTP 629) and cannot reach Photon, so city names
+// resolve against a bundled table of the 34k cities with 15,000+ people. Works with no network.
+type City = [string, string | 0, string, string, string, number, number, number];
+let CITIES: City[] | null = null;
+function cities(): City[] {
+  if (!CITIES) { try { CITIES = JSON.parse(readFileSync(new URL("../data/cities.json", import.meta.url), "utf8")).rows; } catch { CITIES = []; } }
+  return CITIES!;
+}
+const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const US_STATES: Record<string, string> = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming", DC: "District of Columbia" };
+/** "Austin, TX", "Paris", "London, UK", "Springfield, Illinois" -> best city by population. */
+function cityLookup(query: string): { lat: number; lon: number; name: string; population: number } | null {
+  const parts = query.split(",").map(fold).filter(Boolean);
+  if (!parts.length) return null;
+  const [name, ...ctx] = parts;
+  const ctxs = ctx.map((c) => (c.length === 2 && US_STATES[c.toUpperCase()] ? fold(US_STATES[c.toUpperCase()]) : c === "uk" ? "gb" : c === "usa" || c === "us" ? "us" : c));
+  let best: City | null = null;
+  for (const c of cities()) {
+    if (fold(c[0]) !== name && (c[1] === 0 || fold(c[1] as string) !== name)) continue;
+    if (ctxs.length && !ctxs.every((x) => fold(c[2]) === x || fold(c[3]) === x || fold(c[4]) === x || fold(c[4]).startsWith(x))) continue;
+    best = c; break; // rows are sorted by population, so the first hit is the most likely place
+  }
+  return best ? { lat: best[5], lon: best[6], name: [best[0], best[4], best[2]].filter(Boolean).join(", "), population: best[7] } : null;
+}
+/** Nearest city with 15,000+ people to a coordinate (great-circle distance). */
+function nearestCity(lat: number, lon: number): { name: string; country: string; region: string; distance_km: number; population: number } | null {
+  const R = 6371, rad = Math.PI / 180; let best: City | null = null, bd = Infinity;
+  for (const c of cities()) {
+    const dLat = (c[5] - lat) * rad, dLon = (c[6] - lon) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat * rad) * Math.cos(c[5] * rad) * Math.sin(dLon / 2) ** 2;
+    const d = 2 * R * Math.asin(Math.sqrt(a)); if (d < bd) { bd = d; best = c; }
+  }
+  return best ? { name: best[0], country: best[2], region: best[4], distance_km: Number(bd.toFixed(1)), population: best[7] } : null;
 }
 
 // A compact disposable-email list (the most common throwaway providers).
