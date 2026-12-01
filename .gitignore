@@ -14,3 +14,5 @@ settlements.jsonl
 *.key
 secrets.json
 FIRST-PAYMENT.md
+# Solana receive wallet (private key). Never commit.
+wallet-sol.json

@@ -15,6 +15,7 @@ import express, { type Request, type Response } from "express";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { createFacilitatorConfig } from "@coinbase/x402";
+import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { getReceiveAddress } from "./wallet.js";
 import { cryptoPrice, cryptoPrices, parseSymbolList, MAX_BATCH_SYMBOLS, stockQuote, topMarkets } from "./data.js";
@@ -159,9 +160,30 @@ if (CDP_ENABLED) {
 // Base stays first in every 402, so Base wallets and the Bazaar listing are unchanged.
 const EXTRA_NETWORKS = (IS_MAINNET ? (process.env.EXTRA_NETWORKS ?? "eip155:137,eip155:42161") : "")
   .split(",").map((n) => n.trim()).filter(Boolean) as `${string}:${string}`[];
+// Solana: a receive-only wallet generated for this service (its key is in the gitignored
+// wallet-sol.json on the owner's machine, never on the server). x402's Solana payment transfers
+// straight into the receiver's USDC token account and does not create it, so Solana is offered only
+// once that account exists; otherwise every Solana buyer would hit a failed payment.
+const SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" as const;
+const SOLANA_PAY_TO = process.env.SOLANA_PAY_TO?.trim() || "AQDHpu6D3bhwjBuEY8tMwh9PR4w1JAs7XKgck5empEBN";
+async function solanaUsdcAccountExists(owner: string): Promise<boolean> {
+  try {
+    const r = await fetch("https://api.mainnet-beta.solana.com", {
+      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner",
+        params: [owner, { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }, { encoding: "jsonParsed" }] }),
+    });
+    const j: any = await r.json();
+    return Array.isArray(j?.result?.value) && j.result.value.length > 0;
+  } catch {
+    return false;
+  }
+}
+const SOLANA_ENABLED = IS_MAINNET && process.env.SOLANA_DISABLED !== "1" && (await solanaUsdcAccountExists(SOLANA_PAY_TO));
 const registerNetworks = (srv: x402ResourceServer) => {
   srv.register(NETWORK, new ExactEvmScheme());
   for (const n of EXTRA_NETWORKS) srv.register(n, new ExactEvmScheme());
+  if (SOLANA_ENABLED) srv.register(SOLANA_NETWORK, new ExactSvmScheme());
   return srv;
 };
 const resourceServer = registerNetworks(new x402ResourceServer(facilitators));
@@ -232,9 +254,10 @@ function fit402(d: string): string {
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
   if (typeof rc?.description === "string") rc.description = fit402(labeled(key.split(" ")[1], rc.description));
   // Same price and pay-to on every extra chain; Base first.
-  if (Array.isArray(rc?.accepts) && EXTRA_NETWORKS.length) {
+  if (Array.isArray(rc?.accepts) && (EXTRA_NETWORKS.length || SOLANA_ENABLED)) {
     const home = rc.accepts.filter((a: any) => a.network === NETWORK);
     rc.accepts = [...rc.accepts, ...EXTRA_NETWORKS.flatMap((n) => home.map((a: any) => ({ ...a, network: n })))];
+    if (SOLANA_ENABLED) rc.accepts.push(...home.map((a: any) => ({ ...a, network: SOLANA_NETWORK, payTo: SOLANA_PAY_TO })));
   }
 }
 for (const ep of ENDPOINTS) {
