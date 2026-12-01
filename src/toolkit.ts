@@ -990,8 +990,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/block-number", price: "$0.0005", label: "Block number",
-    description: "Latest block number (chain tip) on Base, Ethereum, Arbitrum, Optimism or Polygon. The cheapest liveness check there is. $0.0005, no API key.",
+    path: "/block-number", price: "$0.001", label: "Block number",
+    description: "Latest block number (chain tip) on Base, Ethereum, Arbitrum, Optimism or Polygon. The cheapest liveness check there is. $0.001, no API key.",
     params: { chain: chainParam },
     output_example: { chain: "base", block_number: 39123456 },
     run: async (q) => ({ chain: (q.chain || "base").toLowerCase(), block_number: Number(await ch(q).client.getBlockNumber()), as_of: now() }),
@@ -1092,8 +1092,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/chain-id", price: "$0.0005", label: "Chain ID",
-    description: "Chain ID (EIP-155) of Base, Ethereum, Arbitrum, Optimism or Polygon, confirmed live from the network: check which chain you are on before signing. $0.0005, no API key.",
+    path: "/chain-id", price: "$0.001", label: "Chain ID",
+    description: "Chain ID (EIP-155) of Base, Ethereum, Arbitrum, Optimism or Polygon, confirmed live from the network: check which chain you are on before signing. $0.001, no API key.",
     params: { chain: chainParam },
     output_example: { chain: "base", chain_id: 8453, hex: "0x2105" },
     run: async (q) => { const id = await ch(q).client.getChainId(); return { chain: (q.chain || "base").toLowerCase(), chain_id: id, hex: "0x" + id.toString(16), as_of: now() }; },
@@ -1164,8 +1164,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/network-info", price: "$0.0005", label: "Network info",
-    description: "Network info: chain ID, block height, gas price and how old the chain head is, for Base, Ethereum, Arbitrum, Optimism or Polygon in one cheap call. $0.0005, no API key.",
+    path: "/network-info", price: "$0.001", label: "Network info",
+    description: "Network info: chain ID, block height, gas price and how old the chain head is, for Base, Ethereum, Arbitrum, Optimism or Polygon in one cheap call. $0.001, no API key.",
     params: { chain: chainParam },
     output_example: { chain: "base", chain_id: 8453, block: 39123456, gas_price_gwei: 0.006, head_age_seconds: 1 },
     run: async (q) => {
@@ -1230,7 +1230,8 @@ export const TOOLS: Tool[] = [
     params: { q: { required: true, example: "1600 Pennsylvania Ave, Washington DC", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" } },
     output_example: { query: "1600 Pennsylvania Ave…", results: [{ name: "White House, 1600, Pennsylvania Avenue Northwest…", lat: 38.8977, lon: -77.0366, type: "attraction" }] },
     run: async (q) => {
-      const j: any = await nominatim(`search?q=${encodeURIComponent(q.q)}&format=jsonv2&limit=3&addressdetails=0`);
+      let j: any = await nominatim(`search?q=${encodeURIComponent(q.q)}&format=jsonv2&limit=3&addressdetails=0`);
+      if (!Array.isArray(j) || !j.length) j = await photon(`api/?q=${encodeURIComponent(q.q)}&limit=3`);
       if (!Array.isArray(j) || !j.length) return null;
       return { query: q.q, results: j.map((r: any) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), type: r.type, category: r.category, importance: r.importance })), attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
     },
@@ -1241,23 +1242,24 @@ export const TOOLS: Tool[] = [
     params: { lat: { required: true, example: "48.8584", pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { required: true, example: "2.2945", pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" } },
     output_example: { name: "Tour Eiffel, 5, Avenue Anatole France…", city: "Paris", country: "France", country_code: "fr", postcode: "75007" },
     run: async (q) => {
-      const j: any = await nominatim(`reverse?lat=${q.lat}&lon=${q.lon}&format=jsonv2&addressdetails=1`);
-      if (!j || j.error) return null;
+      let j: any = await nominatim(`reverse?lat=${q.lat}&lon=${q.lon}&format=jsonv2&addressdetails=1`);
+      if (!j || j.error) { const p = await photon(`reverse?lat=${q.lat}&lon=${q.lon}`); j = p?.[0] ?? null; }
+      if (!j) return null;
       const a = j.address ?? {};
       return { lat: Number(q.lat), lon: Number(q.lon), name: j.display_name, road: a.road ?? null, house_number: a.house_number ?? null, city: a.city ?? a.town ?? a.village ?? null,
         region: a.state ?? null, postcode: a.postcode ?? null, country: a.country ?? null, country_code: a.country_code ?? null, attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
     },
   },
   {
-    path: "/crypto-price", price: "$0.0008", label: "Crypto price (cheapest)",
-    description: "Crypto price: live USD spot price for any coin on Coinbase (BTC, ETH, SOL and hundreds more). The cheapest crypto price call on x402. $0.0008, no API key.",
+    path: "/crypto-price", price: "$0.001", label: "Crypto price (cheapest)",
+    description: "Crypto price: live USD spot price for any coin on Coinbase (BTC, ETH, SOL and hundreds more). The cheapest crypto price call on x402. $0.001, no API key.",
     params: { symbol: { required: true, example: "ETH", pattern: /^[A-Za-z0-9]{2,12}$/, message: "symbol must be a ticker like ETH" } },
     output_example: { symbol: "ETH", price_usd: 1699.41, source: "coinbase" },
     run: async (q) => { const p = await cryptoPriceUsd(q.symbol.toUpperCase()); return p == null || !Number.isFinite(p) ? null : { symbol: q.symbol.toUpperCase(), price_usd: p, source: "coinbase", as_of: now() }; },
   },
   {
-    path: "/btc-price", price: "$0.0008", label: "BTC price (median of 3 exchanges)",
-    description: "Bitcoin price oracle: BTC/USD as the median of Coinbase, Kraken and Bitstamp live tickers, with each exchange's price and the spread between them. Harder to skew than a single feed. $0.0008, no API key.",
+    path: "/btc-price", price: "$0.001", label: "BTC price (median of 3 exchanges)",
+    description: "Bitcoin price oracle: BTC/USD as the median of Coinbase, Kraken and Bitstamp live tickers, with each exchange's price and the spread between them. Harder to skew than a single feed. $0.001, no API key.",
     params: {},
     output_example: { price_usd: 60525.46, sources: { coinbase: 60525.46, kraken: 60530.3, bitstamp: 60513.45 }, spread_pct: 0.03 },
     run: async () => {
@@ -1360,8 +1362,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/utc-time", price: "$0.0005", label: "Trusted UTC time",
-    description: "Trusted UTC time: the current time from this server plus the latest Base and Ethereum block timestamps as independent on-chain witnesses, and the skew between them. For agents that need a time they can cite. $0.0005, no API key.",
+    path: "/utc-time", price: "$0.001", label: "Trusted UTC time",
+    description: "Trusted UTC time: the current time from this server plus the latest Base and Ethereum block timestamps as independent on-chain witnesses, and the skew between them. For agents that need a time they can cite. $0.001, no API key.",
     params: {},
     output_example: { utc: "2026-12-01T15:20:00.123Z", unix: 1796138400, base_block: { number: 39123456, timestamp: "2026-12-01T15:19:59Z" }, skew_seconds: 1 },
     run: async () => {
@@ -1374,8 +1376,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/ping", price: "$0.0005", label: "x402 payment test",
-    description: "x402 payment test (ping): the cheapest real paid call, to check that your agent's wallet, signing and facilitator can complete an x402 payment end to end before you spend more. Returns a timestamped receipt. $0.0005 USDC on Base, Polygon or Arbitrum.",
+    path: "/ping", price: "$0.001", label: "x402 payment test",
+    description: "x402 payment test (ping): the cheapest real paid call, to check that your agent's wallet, signing and facilitator can complete an x402 payment end to end before you spend more. Returns a timestamped receipt. $0.001 USDC on Base, Polygon or Arbitrum.",
     params: {},
     output_example: { ok: true, paid: true, message: "Your x402 payment went through.", time: "2026-12-01T15:20:00Z" },
     run: async () => ({ ok: true, paid: true, message: "Your x402 payment went through. The payment-response header carries the settlement transaction.", time: now() }),
@@ -1574,8 +1576,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/convert", price: "$0.0008", label: "Crypto and currency converter",
-    description: "Converter: turn an amount of any crypto or fiat into any other (ETH to USD, BTC to EUR, USDC to JPY, EUR to SOL…) at live Coinbase crypto prices and ECB fiat rates. $0.0008, no API key.",
+    path: "/convert", price: "$0.001", label: "Crypto and currency converter",
+    description: "Converter: turn an amount of any crypto or fiat into any other (ETH to USD, BTC to EUR, USDC to JPY, EUR to SOL…) at live Coinbase crypto prices and ECB fiat rates. $0.001, no API key.",
     params: { amount: { required: true, example: "0.5", pattern: /^\d+(\.\d+)?$/, message: "amount must be a positive number" }, from: { required: true, example: "ETH", pattern: /^[A-Za-z0-9]{2,10}$/, message: "from must be a ticker or currency code" }, to: { required: true, example: "EUR", pattern: /^[A-Za-z0-9]{2,10}$/, message: "to must be a ticker or currency code" } },
     output_example: { amount: 0.5, from: "ETH", to: "EUR", result: 780.21, rate: 1560.42 },
     run: async (q) => {
@@ -1654,8 +1656,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    path: "/bitcoin-halving", price: "$0.0005", label: "Bitcoin halving countdown",
-    description: "Bitcoin halving countdown: current block height, the next halving block, blocks remaining, estimated date at the recent block rate, and the block reward before and after. $0.0005, no API key.",
+    path: "/bitcoin-halving", price: "$0.001", label: "Bitcoin halving countdown",
+    description: "Bitcoin halving countdown: current block height, the next halving block, blocks remaining, estimated date at the recent block rate, and the block reward before and after. $0.001, no API key.",
     params: {},
     output_example: { height: 978345, next_halving_block: 1050000, blocks_remaining: 71655, estimated_date: "2028-04-…", reward_now_btc: 3.125, reward_after_btc: 1.5625 },
     run: async () => {
@@ -1799,11 +1801,22 @@ async function nominatim(path: string): Promise<any> {
   if (v) { nomCache.set(path, { at: Date.now(), v }); if (nomCache.size > 5000) nomCache.delete(nomCache.keys().next().value as string); }
   return v;
 }
+// Photon (komoot, OpenStreetMap data): the fallback when Nominatim refuses a shared hosting IP.
+async function photon(path: string): Promise<any[] | null> {
+  const r = await fetch(`https://photon.komoot.io/${path}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const j: any = await r.json().catch(() => null);
+  return (j?.features ?? []).map((f: any) => { const p = f.properties ?? {}; return { lat: f.geometry?.coordinates?.[1], lon: f.geometry?.coordinates?.[0],
+    display_name: [p.name, p.housenumber && p.street ? `${p.housenumber} ${p.street}` : p.street, p.city ?? p.district, p.county, p.state, p.postcode, p.country].filter(Boolean).join(", "),
+    type: p.osm_value, category: p.osm_key, address: { road: p.street ?? null, house_number: p.housenumber ?? null, city: p.city ?? p.district ?? null, state: p.state ?? null, postcode: p.postcode ?? null, country: p.country ?? null, country_code: p.countrycode ? String(p.countrycode).toLowerCase() : null } }; });
+}
 async function placeFor(q: Record<string, string>): Promise<{ lat: number; lon: number; name: string; source: string } | null> {
   if (q.lat && q.lon) { const lat = Number(q.lat), lon = Number(q.lon); return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, name: `${lat}, ${lon}`, source: "coordinates" } : null; }
   if (!q.city) return null;
   const j: any = await nominatim(`search?q=${encodeURIComponent(q.city)}&format=jsonv2&limit=1`);
-  return Array.isArray(j) && j[0] ? { lat: Number(j[0].lat), lon: Number(j[0].lon), name: j[0].display_name, source: "OpenStreetMap Nominatim (ODbL)" } : null;
+  if (Array.isArray(j) && j[0]) return { lat: Number(j[0].lat), lon: Number(j[0].lon), name: j[0].display_name, source: "OpenStreetMap Nominatim (ODbL)" };
+  const p = await photon(`api/?q=${encodeURIComponent(q.city)}&limit=1`);
+  return p?.[0] ? { lat: Number(p[0].lat), lon: Number(p[0].lon), name: p[0].display_name, source: "OpenStreetMap via Photon (ODbL)" } : null;
 }
 function feelsLike(tC: number, rh: number, windKph: number): number {
   if (tC <= 10 && windKph > 4.8) return Number((13.12 + 0.6215 * tC - 11.37 * windKph ** 0.16 + 0.3965 * tC * windKph ** 0.16).toFixed(1));
