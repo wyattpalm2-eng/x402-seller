@@ -23,6 +23,7 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "franc-min": "6.2.0",
+    "libphonenumber-js": "1.12.6",
     "linkedom": "0.18.9",
     "qrcode": "1.5.4",
     "tsx": "^4.19.2",

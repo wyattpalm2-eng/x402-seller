@@ -780,6 +780,192 @@ export const TOOLS: Tool[] = [
     },
   },
 
+  // ─── Batch 3 (2026-12-01): stablecoins, Bitcoin, token lists, business data, time ───
+  {
+    path: "/stablecoin-pegs", price: "$0.001", label: "Stablecoin depeg check",
+    description: "Stablecoin depeg check: USDC, USDT and DAI against $1 from Chainlink's on-chain feeds, with the deviation in basis points and a depeg flag. Check before holding or swapping stables. $0.001, no API key.",
+    params: {},
+    output_example: { pegs: [{ coin: "USDC", price: 0.9997, deviation_bps: -3, depegged: false }], any_depeg: false },
+    run: async () => {
+      const c = CHAINS.eth.client;
+      const rows = await Promise.all(["USDC/USD", "USDT/USD", "DAI/USD"].map(async (pair) => {
+        const [round, dec] = await Promise.all([c.readContract({ address: FEEDS[pair], abi: FEED, functionName: "latestRoundData" }), c.readContract({ address: FEEDS[pair], abi: FEED, functionName: "decimals" })]);
+        const p = Number((round as any)[1]) / 10 ** Number(dec); const bps = Math.round((p - 1) * 10_000);
+        return { coin: pair.split("/")[0], price: p, deviation_bps: bps, depegged: Math.abs(bps) >= 100, updated_at: new Date(Number((round as any)[3]) * 1000).toISOString() };
+      }));
+      return { pegs: rows, any_depeg: rows.some((r) => r.depegged), threshold: "depegged = more than 1% (100 bps) from $1", source: "Chainlink on Ethereum mainnet", as_of: now() };
+    },
+  },
+  {
+    path: "/bitcoin-fees", price: "$0.001", label: "Bitcoin fee rates",
+    description: "Bitcoin fee rates right now in sat/vB for next block, 30 minutes, 1 hour and economy, plus what a typical transaction costs in USD, from mempool.space. For bots sending BTC. $0.001, no API key.",
+    params: {},
+    output_example: { fastest_sat_vb: 2, half_hour_sat_vb: 1, hour_sat_vb: 1, economy_sat_vb: 1, typical_tx_usd: { fastest: 0.17 } },
+    run: async () => {
+      const [f, btc]: any = await Promise.all([getJson("https://mempool.space/api/v1/fees/recommended"), cryptoPriceUsd("BTC")]);
+      const usd = (satvb: number) => (btc == null ? null : Number(((satvb * 141) / 1e8 * btc).toFixed(4))); // 141 vB: a 1-in/2-out segwit spend
+      return { fastest_sat_vb: f.fastestFee, half_hour_sat_vb: f.halfHourFee, hour_sat_vb: f.hourFee, economy_sat_vb: f.economyFee, minimum_sat_vb: f.minimumFee, btc_usd: btc,
+        typical_tx_usd: { fastest: usd(f.fastestFee), half_hour: usd(f.halfHourFee), economy: usd(f.economyFee) }, note: "Typical transaction = 141 vB (one segwit input, two outputs).", source: "mempool.space", as_of: now() };
+    },
+  },
+  {
+    path: "/bitcoin-address", price: "$0.001", label: "Bitcoin address balance",
+    description: "Bitcoin address balance: confirmed and unconfirmed BTC balance, USD value, transaction count and totals received and sent for any Bitcoin address (legacy, segwit or taproot), from mempool.space. $0.001, no API key.",
+    params: { address: { required: true, example: "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", pattern: /^(bc1[a-z0-9]{25,90}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/, message: "address must be a Bitcoin address" } },
+    output_example: { address: "bc1q…0wlh", balance_btc: 3.998, balance_usd: 242000, tx_count: 1176, unconfirmed_btc: 0 },
+    run: async (q) => {
+      const r = await fetch(`https://mempool.space/api/address/${q.address}`, { signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) return null;
+      const [j, btc]: any = await Promise.all([r.json(), cryptoPriceUsd("BTC")]);
+      const bal = (j.chain_stats.funded_txo_sum - j.chain_stats.spent_txo_sum) / 1e8;
+      return { address: q.address, balance_btc: bal, balance_usd: btc == null ? null : Number((bal * btc).toFixed(2)), unconfirmed_btc: (j.mempool_stats.funded_txo_sum - j.mempool_stats.spent_txo_sum) / 1e8,
+        tx_count: j.chain_stats.tx_count, total_received_btc: j.chain_stats.funded_txo_sum / 1e8, total_sent_btc: j.chain_stats.spent_txo_sum / 1e8, source: "mempool.space", as_of: now() };
+    },
+  },
+  {
+    path: "/bitcoin-tx", price: "$0.001", label: "Bitcoin transaction status",
+    description: "Bitcoin transaction status: confirmed or in the mempool, confirmations, block, fee and fee rate, size, and inputs and outputs totals, for any txid, from mempool.space. $0.001, no API key.",
+    params: { txid: { required: true, example: "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16", pattern: /^[a-fA-F0-9]{64}$/, message: "txid must be a 64-character hex Bitcoin transaction id" } },
+    output_example: { txid: "f418…9e16", confirmed: true, confirmations: 900000, block: 170, fee_sats: 0, outputs_btc: 50 },
+    run: async (q) => {
+      const r = await fetch(`https://mempool.space/api/tx/${q.txid}`, { signal: AbortSignal.timeout(10_000) });
+      if (r.status === 404 || r.status === 400) return { txid: q.txid, found: false, detail: "Not in the mempool or the chain. It may not have been broadcast, or was dropped." };
+      if (!r.ok) return null;
+      const [j, tip]: any = await Promise.all([r.json(), fetch("https://mempool.space/api/blocks/tip/height", { signal: AbortSignal.timeout(10_000) }).then((x) => x.text()).then(Number).catch(() => null)]);
+      const outs = j.vout.reduce((s: number, o: any) => s + o.value, 0) / 1e8;
+      return { txid: q.txid, found: true, confirmed: j.status.confirmed, block: j.status.block_height ?? null, block_time: j.status.block_time ? new Date(j.status.block_time * 1000).toISOString() : null,
+        confirmations: j.status.confirmed && tip ? tip - j.status.block_height + 1 : 0, fee_sats: j.fee, fee_rate_sat_vb: j.weight ? Number((j.fee / (j.weight / 4)).toFixed(2)) : null,
+        vsize: j.weight ? Math.ceil(j.weight / 4) : null, inputs: j.vin.length, outputs: j.vout.length, outputs_btc: outs, source: "mempool.space", as_of: now() };
+    },
+  },
+  {
+    path: "/token-list-check", price: "$0.001", label: "Token list check",
+    description: "Token list check: is this token on Uniswap's default token list (the curated list wallets and swap UIs trust)? Returns the listed name, symbol, decimals and logo, or says it is unlisted. A quick legitimacy signal before buying. Ethereum, Base, Arbitrum, Optimism, Polygon. $0.001, no API key.",
+    params: { address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… token address" }, chain: chainParam },
+    output_example: { listed: true, list: "Uniswap Labs Default", name: "USD Coin", symbol: "USDC", decimals: 6 },
+    run: async (q) => {
+      const j: any = await cached("uniswap:tokenlist", () => getJson("https://tokens.uniswap.org")).catch(() => null);
+      if (!j?.tokens) return null;
+      const id = ch(q).id, a = q.address.toLowerCase();
+      const hit = j.tokens.find((x: any) => x.chainId === id && String(x.address).toLowerCase() === a);
+      const elsewhere = hit ? [] : j.tokens.filter((x: any) => String(x.address).toLowerCase() === a).map((x: any) => x.chainId);
+      return { chain: (q.chain || "base").toLowerCase(), address: q.address, listed: !!hit, list: j.name, list_version: `${j.version?.major}.${j.version?.minor}.${j.version?.patch}`,
+        name: hit?.name ?? null, symbol: hit?.symbol ?? null, decimals: hit?.decimals ?? null, logo: hit?.logoURI ?? null,
+        note: hit ? "Listed tokens are curated, but being listed does not make a token safe to buy." : elsewhere.length ? `Not listed on this chain; the same address is listed on chain id(s) ${elsewhere.join(", ")}.` : "Not on Uniswap's default list. Most new and small tokens are not; check it with /verdict before buying.", as_of: now() };
+    },
+  },
+  {
+    path: "/timezone-convert", price: "$0.001", label: "Time zone converter",
+    description: "Time zone converter: convert a date and time from one IANA time zone to another (or to several), with UTC offsets and daylight-saving awareness. For scheduling agents. $0.001, no API key.",
+    params: { time: { required: true, example: "2026-12-01T09:00", pattern: /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/, message: "time must be like 2026-12-01T09:00" },
+      from: { required: true, example: "America/New_York", pattern: /^[A-Za-z_]+(\/[A-Za-z_+-]+){0,2}$|^UTC$/, message: "from must be an IANA zone like America/New_York" },
+      to: { required: true, example: "Europe/London,Asia/Tokyo", pattern: /^([A-Za-z_]+(\/[A-Za-z_+-]+){0,2}|UTC)(,([A-Za-z_]+(\/[A-Za-z_+-]+){0,2}|UTC)){0,9}$/, message: "to must be IANA zones, comma-separated" } },
+    output_example: { input: "2026-12-01T09:00 America/New_York", utc: "2026-12-01T14:00:00.000Z", results: [{ zone: "Europe/London", local: "2026-12-01 14:00", offset: "GMT" }] },
+    run: async (q) => {
+      const valid = (z: string) => { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); return true; } catch { return false; } };
+      const zones = q.to.split(","); if (!valid(q.from) || zones.some((z) => !valid(z))) return { error: "unknown_zone", detail: "Use IANA zone names like America/New_York or Europe/London." };
+      const [d, tm] = q.time.split("T"); const [Y, M, D] = d.split("-").map(Number); const [h, m, s] = tm.split(":").map(Number);
+      const parts = (ms: number, z: string) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+      // Solve for the UTC instant whose wall time in `from` equals the input (two passes handle DST edges).
+      let utc = Date.UTC(Y, M - 1, D, h, m, s || 0);
+      for (let i = 0; i < 2; i++) { const p: any = parts(utc, q.from); const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second); utc += Date.UTC(Y, M - 1, D, h, m, s || 0) - wall; }
+      const off = (z: string) => new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "shortOffset" }).formatToParts(new Date(utc)).find((p) => p.type === "timeZoneName")?.value ?? null;
+      return { input: `${q.time} ${q.from}`, from_offset: off(q.from), utc: new Date(utc).toISOString(),
+        results: zones.map((z) => { const p: any = parts(utc, z); return { zone: z, local: `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`, offset: off(z) }; }), as_of: now() };
+    },
+  },
+  {
+    path: "/unshorten-url", price: "$0.001", label: "URL unshortener",
+    description: "URL unshortener: follow a short or tracking link (bit.ly, t.co, lnkd.in…) to where it really goes, every hop shown, without loading the final page, plus the final domain. Check a link before clicking or sending it. $0.001, no API key.",
+    params: { url: { required: true, example: "http://github.com/coinbase/x402", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL" } },
+    output_example: { url: "https://bit.ly/…", final_url: "https://www.x402.org/", final_domain: "www.x402.org", hops: 2 },
+    run: async (q) => {
+      let cur = q.url; const chain: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        await W.assertSafeUrl(cur);
+        const r = await fetch(cur, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000), headers: { "user-agent": "x402-seller-unshorten/1.0" } }).catch(() => null)
+          ?? await fetch(cur, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(10_000) });
+        const loc = r.headers.get("location"); await r.body?.cancel().catch(() => {});
+        if (r.status >= 300 && r.status < 400 && loc) { cur = new URL(loc, cur).toString(); chain.push(cur); continue; }
+        return { url: q.url, final_url: cur, final_domain: new URL(cur).hostname, final_status: r.status, hops: chain.length, chain, as_of: now() };
+      }
+      return { url: q.url, final_url: cur, error: "too_many_redirects", chain, as_of: now() };
+    },
+  },
+  {
+    path: "/phone-validate", price: "$0.001", label: "Phone number validation",
+    description: "Phone number validation: is this number valid, which country, mobile or landline, and its E.164 and international formats, for numbers worldwide (Google's libphonenumber data). For lead, CRM and signup agents. $0.001, no API key.",
+    params: { phone: { required: true, example: "+14155552671", pattern: /^[+\d][\d\s().-]{5,24}$/, message: "phone must be a phone number, ideally with +country code" }, country: { example: "US", pattern: /^[A-Za-z]{2}$/, description: "default country for numbers without +code" } },
+    output_example: { valid: true, country: "US", type: "FIXED_LINE_OR_MOBILE", e164: "+14155552671", international: "+1 415 555 2671" },
+    run: async (q) => {
+      const { parsePhoneNumberFromString } = await import("libphonenumber-js/max");
+      const p = parsePhoneNumberFromString(q.phone, (q.country?.toUpperCase() as any) || undefined);
+      if (!p) return { phone: q.phone, valid: false, detail: "Could not parse a phone number. Include the + country code.", as_of: now() };
+      return { phone: q.phone, valid: p.isValid(), possible: p.isPossible(), country: p.country ?? null, country_code: `+${p.countryCallingCode}`, type: p.getType() ?? null,
+        e164: p.number, international: p.formatInternational(), national: p.formatNational(), as_of: now() };
+    },
+  },
+  {
+    path: "/iban-validate", price: "$0.001", label: "IBAN validation",
+    description: "IBAN validation: checks an International Bank Account Number's country format, length and mod-97 checksum, and returns the country, check digits and bank code. Catches typos before a payment. Nothing is looked up or stored. $0.001, no API key.",
+    params: { iban: { required: true, example: "DE89370400440532013000", pattern: /^[A-Za-z]{2}\d{2}[A-Za-z0-9 ]{10,40}$/, message: "iban must look like DE89 3704 0044 0532 0130 00" } },
+    output_example: { valid: true, country: "DE", check_digits: "89", bank_code: "37040044", formatted: "DE89 3704 0044 0532 0130 00" },
+    run: async (q) => {
+      const iban = q.iban.replace(/\s/g, "").toUpperCase(); const cc = iban.slice(0, 2);
+      const len = IBAN_LENGTHS[cc];
+      const rearranged = iban.slice(4) + iban.slice(0, 4);
+      const num = rearranged.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+      let mod = 0; for (const d of num) mod = (mod * 10 + Number(d)) % 97;
+      const lengthOk = len ? iban.length === len : null;
+      return { iban: q.iban, valid: mod === 1 && lengthOk !== false, checksum_ok: mod === 1, country: cc, length_ok: lengthOk, expected_length: len ?? null, check_digits: iban.slice(2, 4),
+        bank_code: BANK_CODE_SPAN[cc] ? iban.slice(4, 4 + BANK_CODE_SPAN[cc]) : null, formatted: iban.replace(/(.{4})/g, "$1 ").trim(),
+        note: "A valid checksum means the number is well-formed, not that the account exists.", as_of: now() };
+    },
+  },
+  {
+    path: "/vat-check", price: "$0.002", label: "EU VAT number check",
+    description: "EU VAT number check: is this VAT number valid and registered, and to which company name and address, from the European Commission's official VIES service. For B2B invoicing and KYB agents. $0.002, no API key.",
+    params: { vat: { required: true, example: "IE6388047V", pattern: /^[A-Za-z]{2}[A-Za-z0-9+*.]{2,13}$/, message: "vat must start with a 2-letter EU country code, e.g. IE6388047V" } },
+    output_example: { vat: "IE6388047V", valid: true, country: "IE", name: "GOOGLE IRELAND LIMITED", address: "…" },
+    run: async (q) => {
+      const v = q.vat.replace(/[\s.-]/g, "").toUpperCase(); const cc = v.slice(0, 2) === "GR" ? "EL" : v.slice(0, 2);
+      const r = await fetch(`https://ec.europa.eu/taxation_customs/vies/rest-api/ms/${cc}/vat/${encodeURIComponent(v.slice(2))}`, { signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) return null;
+      const j: any = await r.json();
+      if (j.userError && !["VALID", "INVALID"].includes(j.userError)) return { vat: v, valid: null, detail: `VIES could not answer for ${cc} right now (${j.userError}). Member-state services go down; try again later.`, as_of: now() };
+      return { vat: v, valid: !!j.isValid, country: cc, name: j.name && j.name !== "---" ? j.name : null, address: j.address && j.address !== "---" ? String(j.address).replace(/\n/g, ", ") : null,
+        checked_at: j.requestDate ?? null, source: "European Commission VIES", as_of: now() };
+    },
+  },
+  {
+    path: "/zip-lookup", price: "$0.001", label: "Postal code lookup",
+    description: "Postal code lookup: the place name, state or region and coordinates for a ZIP or postal code in 60+ countries (US, UK, Germany, France, Canada…). Address checks and geocoding for agents. $0.001, no API key.",
+    params: { code: { required: true, example: "90210", pattern: /^[A-Za-z0-9 -]{2,10}$/, message: "code must be a postal code" }, country: { default: "US", example: "US", pattern: /^[A-Za-z]{2}$/, message: "country must be a 2-letter code" } },
+    output_example: { code: "90210", country: "US", places: [{ name: "Beverly Hills", state: "California", state_code: "CA", lat: 34.0901, lon: -118.4065 }] },
+    run: async (q) => {
+      const r = await fetch(`https://api.zippopotam.us/${(q.country || "US").toLowerCase()}/${encodeURIComponent(q.code.trim())}`, { signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) return null;
+      const j: any = await r.json();
+      return { code: j["post code"], country: j["country abbreviation"], country_name: j.country,
+        places: (j.places ?? []).map((p: any) => ({ name: p["place name"], state: p.state, state_code: p["state abbreviation"], lat: Number(p.latitude), lon: Number(p.longitude) })), source: "Zippopotam.us", as_of: now() };
+    },
+  },
+  {
+    path: "/sun-times", price: "$0.001", label: "Sunrise, sunset and moon phase",
+    description: "Sunrise, sunset, solar noon and day length for any coordinates and date, plus the moon phase and illumination, computed with NOAA's solar equations. For scheduling, photography and outdoor agents. $0.001, no API key.",
+    params: { lat: { required: true, example: "40.71", pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { required: true, example: "-74.00", pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" }, date: { example: "2026-12-01", pattern: /^\d{4}-\d\d-\d\d$/ } },
+    output_example: { date: "2026-12-01", sunrise_utc: "2026-12-01T12:02:00Z", sunset_utc: "2026-12-01T21:29:00Z", day_length: "9h 27m", moon: { phase: "Waning Gibbous", illumination_pct: 82 } },
+    run: async (q) => {
+      const lat = Number(q.lat), lon = Number(q.lon); if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+      const day = q.date ? new Date(q.date + "T12:00:00Z") : new Date();
+      const s = solar(day, lat, lon), m = moonPhase(day);
+      const iso = (min: number | null) => (min == null ? null : new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()) + min * 60_000).toISOString());
+      const len = s.sunrise != null && s.sunset != null ? s.sunset - s.sunrise : null;
+      return { date: day.toISOString().slice(0, 10), lat, lon, sunrise_utc: iso(s.sunrise), sunset_utc: iso(s.sunset), solar_noon_utc: iso(s.noon),
+        day_length: len == null ? (s.polar ?? null) : `${Math.floor(len / 60)}h ${Math.round(len % 60)}m`, moon: m, method: "NOAA solar equations; times are UTC, about ±1 minute", as_of: now() };
+    },
+  },
+
 ];
 
 // ─── Helpers for batch 2 ─────────────────────────────────────────────────────
@@ -806,6 +992,36 @@ const LANG_NAMES: Record<string, string> = { eng: "English", fra: "French", spa:
   pol: "Polish", tur: "Turkish", arb: "Arabic", cmn: "Chinese (Mandarin)", jpn: "Japanese", kor: "Korean", hin: "Hindi", ben: "Bengali", vie: "Vietnamese", ind: "Indonesian", zlm: "Malay",
   tha: "Thai", swe: "Swedish", nob: "Norwegian", dan: "Danish", fin: "Finnish", ces: "Czech", slk: "Slovak", hun: "Hungarian", ron: "Romanian", ell: "Greek", heb: "Hebrew",
   pes: "Persian", urd: "Urdu", tam: "Tamil", tel: "Telugu", mar: "Marathi", cat: "Catalan", glg: "Galician", hrv: "Croatian", srp: "Serbian", bul: "Bulgarian", tgl: "Tagalog", swh: "Swahili" };
+
+// ─── Helpers for batch 3 ─────────────────────────────────────────────────────
+const cryptoPriceUsd = (sym: string) => import("./data.js").then((m) => m.cryptoPrice(sym)).then((p: any) => Number(p?.price_usd)).catch(() => null);
+const IBAN_LENGTHS: Record<string, number> = { AD: 24, AE: 23, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29, CH: 21, CR: 22, CY: 28, CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, EG: 29, ES: 24,
+  FI: 18, FO: 18, FR: 27, GB: 22, GE: 22, GI: 23, GL: 18, GR: 27, GT: 28, HR: 21, HU: 28, IE: 22, IL: 23, IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32, LI: 21, LT: 20,
+  LU: 20, LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27, MT: 31, MU: 30, NL: 18, NO: 15, PK: 24, PL: 28, PS: 29, PT: 25, QA: 29, RO: 24, RS: 22, SA: 24, SC: 31, SE: 24, SI: 19, SK: 24,
+  SM: 27, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22, VG: 24, XK: 20 };
+const BANK_CODE_SPAN: Record<string, number> = { DE: 8, GB: 4, FR: 5, ES: 4, IT: 6, NL: 4, BE: 3, AT: 5, CH: 5, IE: 4, PL: 8, PT: 4, SE: 3, DK: 4, NO: 4, FI: 3, LU: 3 };
+// NOAA General Solar Position equations (public domain). Minutes after 00:00 UTC.
+function solar(date: Date, lat: number, lon: number): { sunrise: number | null; sunset: number | null; noon: number; polar?: string } {
+  const rad = Math.PI / 180;
+  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const doy = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - start) / 86_400_000);
+  const g = ((2 * Math.PI) / 365) * (doy - 1);
+  const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const cosH = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl);
+  const noon = 720 - 4 * lon - eqtime;
+  if (cosH > 1) return { sunrise: null, sunset: null, noon, polar: "polar night (the sun does not rise)" };
+  if (cosH < -1) return { sunrise: null, sunset: null, noon, polar: "midnight sun (the sun does not set)" };
+  const ha = Math.acos(cosH) / rad;
+  return { sunrise: noon - 4 * ha, sunset: noon + 4 * ha, noon };
+}
+function moonPhase(date: Date) {
+  const synodic = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14); // a known new moon
+  const age = ((((date.getTime() - ref) / 86_400_000) % synodic) + synodic) % synodic;
+  const illum = Math.round(((1 - Math.cos((2 * Math.PI * age) / synodic)) / 2) * 100);
+  const names = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent"];
+  return { phase: names[Math.floor(((age / synodic) * 8 + 0.5) % 8)], illumination_pct: illum, age_days: Number(age.toFixed(1)) };
+}
 
 // A compact disposable-email list (the most common throwaway providers).
 const DISPOSABLE = new Set([
