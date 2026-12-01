@@ -367,6 +367,6 @@ export const toolsDiscovery = [
     input: { domain: { type: "string", required: true, example: "app.uniswap.org" } },
     output_example: { domain: "uniswap-claim.xyz", risk: "high", risk_score: 100, flags: ["looks like uniswap but is not its official domain (uniswap.org)", "registered 3 days ago"], registration: { age_days: 3 } } },
   { method: "GET", path: "/url-metadata", price: PRICE_URL_META, description: D.meta,
-    input: { url: { type: "string", required: true, example: "https://www.coinbase.com" } },
-    output_example: { title: "Coinbase", description: "…", image: "https://…/og.png", canonical: "https://www.coinbase.com/" } },
+    input: { url: { type: "string", required: true, example: "https://github.com/coinbase/x402" } },
+    output_example: { title: "GitHub - coinbase/x402: A payments protocol for the internet. Built on HTTP.", description: "A payments protocol for the internet…", image: "https://opengraph.githubassets.com/…", canonical: "https://github.com/coinbase/x402" } },
 ];

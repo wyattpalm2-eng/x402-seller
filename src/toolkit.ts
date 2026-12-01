@@ -20,6 +20,7 @@ import dns from "node:dns/promises";
 import tls from "node:tls";
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, encodeFunctionData, decodeFunctionResult, decodeErrorResult, type Address, type Hex } from "viem";
 import { mainnet, base as baseChain, arbitrum, optimism, polygon } from "viem/chains";
+import { normalize } from "viem/ens";
 import { parseHTML, DOMParser } from "linkedom";
 import QRCode from "qrcode";
 import { getReceiveAddress } from "./wallet.js";
@@ -524,7 +525,287 @@ export const TOOLS: Tool[] = [
       return { data: q.data, svg, png_data_url: png, size_px: 512, as_of: now() };
     },
   },
+  // ─── Batch 2 (2026-12-01): payments, events, identity, web security, text, world data ───
+  {
+    path: "/payment-check", price: "$0.002", label: "Payment received check",
+    description: "Payment received check: did this address receive USDC (or USDT, DAI, WETH, any token) in the last hours, and how much? Every incoming transfer with sender, amount, time and tx hash, filterable by sender and minimum amount. For agents that sell something and must confirm they were paid. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: {
+      address: { required: true, example: "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df", pattern: ADDR, message: "address must be a 0x… address" },
+      token: { default: "USDC", example: "USDC", pattern: /^(USDC|USDT|DAI|WETH|0x[a-fA-F0-9]{40})$/i, message: "token must be USDC, USDT, DAI, WETH or a 0x… token address" },
+      hours: { default: "24", example: "24", pattern: /^([1-9]|1\d|2[0-4])$/, message: "hours must be 1-24" },
+      min_amount: { example: "0.001", pattern: /^\d+(\.\d+)?$/ },
+      from: { pattern: ADDR, message: "from must be a 0x… address", description: "only count transfers from this sender" },
+      chain: chainParam,
+    },
+    output_example: { address: "0x72B9…53Df", token: "USDC", hours: 24, received: 2, total: 0.013, transfers: [{ from: "0x6c57…", amount: 0.003, at: "2026-11-25T03:56:34Z", tx: "0x…" }] },
+    run: async (q) => {
+      const chain = (q.chain || "base").toLowerCase(); const c = CHAINS[chain].client;
+      const tokenAddr = (ADDR.test(q.token) ? q.token : STABLES[chain]?.[q.token.toUpperCase()]) as Address | undefined;
+      if (!tokenAddr) return { error: "unknown_token", detail: `${q.token} is not known on ${chain}; pass its 0x… address.` };
+      const dec = Number(await c.readContract({ address: tokenAddr, abi: ERC20, functionName: "decimals" }).catch(() => 18));
+      const sym = await c.readContract({ address: tokenAddr, abi: ERC20, functionName: "symbol" }).catch(() => q.token);
+      const head = await c.getBlockNumber();
+      const span = BigInt(Math.round((Number(q.hours) * 3600) / BLOCK_SECONDS[chain]));
+      const step = BigInt(chain === "polygon" ? 9000 : 45000);
+      const transfer = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+      const logs: any[] = [];
+      for (let b = head - span; b <= head; b += step) {
+        const to = b + step - 1n > head ? head : b + step - 1n;
+        logs.push(...(await c.getLogs({ address: tokenAddr, event: transfer, args: { to: q.address as Address, ...(q.from ? { from: q.from as Address } : {}) }, fromBlock: b, toBlock: to })));
+      }
+      const min = Number(q.min_amount || 0);
+      const rows = logs.map((l) => ({ from: l.args.from, amount: Number(l.args.value) / 10 ** dec, block: Number(l.blockNumber), tx: l.transactionHash })).filter((r) => r.amount >= min);
+      const tsOf = async (bn: number) => new Date(Number((await c.getBlock({ blockNumber: BigInt(bn) })).timestamp) * 1000).toISOString();
+      const recent = rows.slice(-50).reverse();
+      const withTime = await Promise.all(recent.map(async (r) => ({ ...r, at: await tsOf(r.block).catch(() => null) })));
+      return { address: q.address, chain, token: sym, token_address: tokenAddr, hours: Number(q.hours), received: rows.length,
+        total: Number(rows.reduce((s, r) => s + r.amount, 0).toFixed(6)), transfers: withTime, as_of: now() };
+    },
+  },
+  {
+    path: "/tx-transfers", price: "$0.002", label: "Token transfers in a transaction",
+    description: "Token transfers in a transaction: every ERC-20, NFT (ERC-721) and ERC-1155 movement inside a transaction, decoded with token symbols and human amounts. See what a swap, airdrop or contract call actually moved. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { hash: { required: true, example: "0x0c07851e2196dcef7a31578f88ffc80aaa8e2b93c8341adab2593e418c82f196", pattern: /^0x[a-fA-F0-9]{64}$/, message: "hash must be a 0x… 32-byte transaction hash" }, chain: chainParam },
+    output_example: { hash: "0x0c07…", status: "success", transfers: [{ standard: "ERC-20", token: "USDC", from: "0x625d…", to: "0x72B9…", amount: 0.005 }] },
+    run: async (q) => {
+      const c = ch(q).client;
+      const rc = await c.getTransactionReceipt({ hash: q.hash as Hex }).catch(() => null);
+      if (!rc) return null;
+      const T = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", T1155 = "0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62";
+      const meta = new Map<string, { symbol: string | null; decimals: number | null }>();
+      const metaOf = async (a: string) => {
+        if (!meta.has(a)) meta.set(a, { symbol: await c.readContract({ address: a as Address, abi: ERC20, functionName: "symbol" }).catch(() => null), decimals: await c.readContract({ address: a as Address, abi: ERC20, functionName: "decimals" }).then(Number).catch(() => null) });
+        return meta.get(a)!;
+      };
+      const addr = (topic: string) => "0x" + topic.slice(26);
+      const out: any[] = [];
+      for (const l of rc.logs.slice(0, 200)) {
+        if (l.topics[0] === T && l.topics.length === 3) { const m = await metaOf(l.address); out.push({ standard: "ERC-20", token: m.symbol, token_address: l.address, from: addr(l.topics[1]!), to: addr(l.topics[2]!), amount: m.decimals == null ? null : Number(BigInt(l.data)) / 10 ** m.decimals, raw: BigInt(l.data).toString() }); }
+        else if (l.topics[0] === T && l.topics.length === 4) { const m = await metaOf(l.address); out.push({ standard: "ERC-721", token: m.symbol, token_address: l.address, from: addr(l.topics[1]!), to: addr(l.topics[2]!), token_id: BigInt(l.topics[3]!).toString() }); }
+        else if (l.topics[0] === T1155 && l.topics.length === 4) { out.push({ standard: "ERC-1155", token_address: l.address, from: addr(l.topics[2]!), to: addr(l.topics[3]!), token_id: BigInt("0x" + l.data.slice(2, 66)).toString(), amount: BigInt("0x" + l.data.slice(66, 130)).toString() }); }
+      }
+      return { chain: (q.chain || "base").toLowerCase(), hash: q.hash, status: rc.status, block: Number(rc.blockNumber), from: rc.from, to: rc.to, transfer_count: out.length, transfers: out, as_of: now() };
+    },
+  },
+  {
+    path: "/read-events", price: "$0.002", label: "Read contract events",
+    description: "Read contract events: decoded logs for any event signature on any contract over the last N blocks (up to 10,000), newest first. E.g. Transfer, Swap, Approval or your own. For agents watching a contract. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: {
+      address: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: ADDR, message: "address must be a 0x… contract" },
+      event: { required: true, example: "Transfer(address indexed from, address indexed to, uint256 value)", pattern: /^[A-Za-z_][A-Za-z0-9_]*\([A-Za-z0-9_\[\], ]*\)$/, message: "event must be a signature like Transfer(address indexed from, address indexed to, uint256 value)" },
+      blocks: { default: "100", example: "100", pattern: /^\d{1,5}$/, message: "blocks must be 1-10000" },
+      chain: chainParam,
+    },
+    output_example: { event: "Transfer", count: 182, logs: [{ block: 39123456, tx: "0x…", args: { from: "0x…", to: "0x…", value: "1000000" } }] },
+    run: async (q) => {
+      const c = ch(q).client;
+      const ev: any = parseAbiItem(`event ${q.event}`);
+      const n = BigInt(Math.min(10_000, Math.max(1, Number(q.blocks || 100))));
+      const head = await c.getBlockNumber();
+      const logs: any[] = await c.getLogs({ address: q.address as Address, event: ev, fromBlock: head - n + 1n, toBlock: head });
+      return { chain: (q.chain || "base").toLowerCase(), address: q.address, event: ev.name, from_block: Number(head - n + 1n), to_block: Number(head), count: logs.length,
+        truncated: logs.length > 200, logs: logs.slice(-200).reverse().map((l) => ({ block: Number(l.blockNumber), tx: l.transactionHash, log_index: l.logIndex, args: big(l.args) })), as_of: now() };
+    },
+  },
+  {
+    path: "/block-at-time", price: "$0.001", label: "Block at a timestamp",
+    description: "Block at a timestamp: the block number closest to any date or Unix time on Base, Ethereum, Arbitrum, Optimism or Polygon. For historical balance and state queries. $0.001, no API key.",
+    params: { timestamp: { required: true, example: "2026-11-01T00:00:00Z", pattern: /^(\d{9,11}|\d{4}-\d\d-\d\d(T[\d:.]+Z?)?)$/, message: "timestamp must be Unix seconds or an ISO date" }, chain: chainParam },
+    output_example: { chain: "base", target: "2026-11-01T00:00:00.000Z", block: 37700000, block_time: "2026-11-01T00:00:01.000Z", off_by_seconds: 1 },
+    run: async (q) => {
+      const c = ch(q).client;
+      const target = /^\d+$/.test(q.timestamp) ? Number(q.timestamp) : Math.floor(Date.parse(q.timestamp) / 1000);
+      const head = await c.getBlock({ blockTag: "latest" });
+      if (!Number.isFinite(target) || target > Number(head.timestamp)) return { error: "future_or_invalid", detail: "The timestamp is in the future or not a valid date." };
+      const ts = async (n: bigint) => Number((await c.getBlock({ blockNumber: n })).timestamp);
+      let lo = 1n, hi = head.number as bigint, steps = 0;
+      if (target <= (await ts(lo))) return { chain: (q.chain || "base").toLowerCase(), target: new Date(target * 1000).toISOString(), block: 1, detail: "Before the chain's first blocks." };
+      while (hi - lo > 1n && steps < 40) { const mid = (lo + hi) / 2n; if ((await ts(mid)) <= target) lo = mid; else hi = mid; steps++; }
+      const [tl, th] = await Promise.all([ts(lo), ts(hi)]);
+      const best = target - tl <= th - target ? { n: lo, t: tl } : { n: hi, t: th };
+      return { chain: (q.chain || "base").toLowerCase(), target: new Date(target * 1000).toISOString(), block: Number(best.n), block_time: new Date(best.t * 1000).toISOString(), off_by_seconds: Math.abs(best.t - target), as_of: now() };
+    },
+  },
+  {
+    path: "/ens-profile", price: "$0.001", label: "ENS profile",
+    description: "ENS profile: the address, avatar and public profile records (website, Twitter/X, GitHub, Telegram, Discord, email, description) behind an ENS or Basename like vitalik.eth or name.base.eth. $0.001, no API key.",
+    params: { name: { required: true, example: "vitalik.eth", pattern: /^[^\s/?#]{3,255}\.eth$/i, message: "name must be an ENS name ending in .eth" } },
+    output_example: { name: "vitalik.eth", address: "0xd8dA…6045", avatar: "https://…", records: { url: "https://vitalik.ca", "com.twitter": "VitalikButerin" } },
+    run: async (q) => {
+      const c = CHAINS.eth.client; const name = normalizeName(q.name);
+      if (!name) return null;
+      const keys = ["url", "description", "com.twitter", "com.github", "org.telegram", "com.discord", "email", "location"];
+      const [address, avatar, ...vals] = await Promise.all([c.getEnsAddress({ name }).catch(() => null), c.getEnsAvatar({ name }).catch(() => null), ...keys.map((key) => c.getEnsText({ name, key }).catch(() => null))]);
+      if (!address && vals.every((v) => !v)) return null;
+      return { name, address, avatar, records: Object.fromEntries(keys.map((k, i) => [k, vals[i]]).filter(([, v]) => v)), as_of: now() };
+    },
+  },
+  {
+    path: "/whois", price: "$0.001", label: "Domain WHOIS",
+    description: "Domain WHOIS (RDAP): registrar, creation, update and expiry dates, status codes, nameservers and DNSSEC for a domain, straight from its registry. $0.001, no API key.",
+    params: { domain: { required: true, example: "uniswap.org", pattern: DOMAIN, message: "domain must look like example.com" } },
+    output_example: { domain: "uniswap.org", registrar: "Cloudflare, Inc.", created: "2018-11-26", expires: "2031-11-26", age_days: 2927, nameservers: ["…"], status: ["client transfer prohibited"] },
+    run: async (q) => {
+      const d = cleanDomain(q.domain).split(".").slice(-2).join(".");
+      const tld = d.split(".").pop()!;
+      const baseUrl = await rdapBaseFor(tld);
+      if (!baseUrl) return { domain: d, error: "no_rdap", detail: `The .${tld} registry does not publish RDAP.` };
+      const r = await fetch(baseUrl.replace(/\/?$/, "/") + "domain/" + d, { headers: { accept: "application/rdap+json" }, signal: AbortSignal.timeout(10_000) });
+      if (r.status === 404) return { domain: d, registered: false, detail: "This domain is not registered.", as_of: now() };
+      if (!r.ok) return null;
+      const j: any = await r.json();
+      const ev = (k: string) => j.events?.find((e: any) => e.eventAction === k)?.eventDate ?? null;
+      const created = ev("registration");
+      return { domain: d, registered: true, registrar: j.entities?.find((e: any) => (e.roles ?? []).includes("registrar"))?.vcardArray?.[1]?.find((v: any) => v[0] === "fn")?.[3] ?? null,
+        created, updated: ev("last changed"), expires: ev("expiration"), age_days: created ? Math.floor((Date.now() - Date.parse(created)) / 86_400_000) : null,
+        status: j.status ?? [], nameservers: (j.nameservers ?? []).map((n: any) => String(n.ldhName).toLowerCase()), dnssec: j.secureDNS?.delegationSigned ?? null, as_of: now() };
+    },
+  },
+  {
+    path: "/security-headers", price: "$0.001", label: "Security headers check",
+    description: "Security headers check: grade a website A to F on its HTTP security headers (HSTS, Content-Security-Policy, clickjacking protection, X-Content-Type-Options, Referrer-Policy, Permissions-Policy), with what is missing and why it matters. $0.001, no API key.",
+    params: { url: { required: true, example: "https://github.com", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL" } },
+    output_example: { url: "https://github.com", grade: "A", present: ["strict-transport-security", "content-security-policy"], missing: [] },
+    run: async (q) => {
+      let cur = q.url, r: globalThis.Response | null = null;
+      for (let i = 0; i <= 6; i++) {
+        await W.assertSafeUrl(cur);
+        r = await fetch(cur, { redirect: "manual", signal: AbortSignal.timeout(12_000), headers: { "user-agent": "x402-seller-security-headers/1.0" } });
+        const loc = r.headers.get("location");
+        if (r.status >= 300 && r.status < 400 && loc) { await r.body?.cancel(); cur = new URL(loc, cur).toString(); continue; }
+        break;
+      }
+      if (!r) return null;
+      await r.body?.cancel();
+      const h = (k: string) => r!.headers.get(k);
+      const csp = h("content-security-policy");
+      const checks: [string, boolean, string][] = [
+        ["strict-transport-security", !!h("strict-transport-security"), "forces HTTPS so traffic cannot be downgraded"],
+        ["content-security-policy", !!csp, "limits where scripts can load from (XSS protection)"],
+        ["clickjacking protection", !!h("x-frame-options") || /frame-ancestors/i.test(csp ?? ""), "X-Frame-Options or CSP frame-ancestors stops the page being framed"],
+        ["x-content-type-options", /nosniff/i.test(h("x-content-type-options") ?? ""), "stops browsers guessing content types"],
+        ["referrer-policy", !!h("referrer-policy"), "limits what URL data leaks to other sites"],
+        ["permissions-policy", !!h("permissions-policy"), "restricts camera, microphone and other browser features"],
+      ];
+      const score = checks.filter((c) => c[1]).length;
+      const grade = score >= 6 ? "A" : score === 5 ? "B" : score === 4 ? "C" : score === 3 ? "D" : "F";
+      return { url: q.url, final_url: cur, status: r.status, https: cur.startsWith("https:"), grade, score: `${score}/6`,
+        present: checks.filter((c) => c[1]).map((c) => c[0]), missing: checks.filter((c) => !c[1]).map((c) => ({ header: c[0], why: c[2] })), server: h("server"), as_of: now() };
+    },
+  },
+  {
+    path: "/text-stats", price: "$0.001", label: "Text statistics",
+    description: "Text statistics: word, sentence and character counts, reading and speaking time, Flesch reading ease and grade level, and the most frequent words for any text up to 20,000 characters. For writing and content agents. $0.001, no API key.",
+    params: { text: { required: true, example: "Agents pay per call. No accounts, no API keys, just a payment header and a response.", pattern: /^[\s\S]{1,20000}$/, message: "text must be 1-20000 characters" } },
+    output_example: { words: 15, sentences: 2, reading_time_seconds: 4, flesch_reading_ease: 72.4, grade_level: 6.1, top_words: [["payment", 1]] },
+    run: async (q) => {
+      const text = q.text;
+      const words = text.match(/[\p{L}\p{N}'’-]+/gu) ?? [];
+      const sentences = Math.max(1, (text.match(/[.!?]+(\s|$)/g) ?? []).length);
+      const syl = (w: string) => { const s = w.toLowerCase().replace(/[^a-z]/g, ""); if (s.length <= 3) return 1; const m = s.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, "").replace(/^y/, "").match(/[aeiouy]{1,2}/g); return Math.max(1, m?.length ?? 1); };
+      const syllables = words.reduce((a, w) => a + syl(w), 0);
+      const W0 = Math.max(1, words.length);
+      const ease = 206.835 - 1.015 * (W0 / sentences) - 84.6 * (syllables / W0);
+      const grade = 0.39 * (W0 / sentences) + 11.8 * (syllables / W0) - 15.59;
+      const STOP = new Set("the a an and or but of to in on for with at by from is are was were be been it this that as not no your you we they he she i our their its into than then so if".split(" "));
+      const freq = new Map<string, number>();
+      for (const w of words) { const k = w.toLowerCase(); if (k.length > 2 && !STOP.has(k)) freq.set(k, (freq.get(k) ?? 0) + 1); }
+      return { characters: text.length, characters_no_spaces: text.replace(/\s/g, "").length, words: words.length, sentences, paragraphs: text.split(/\n\s*\n/).filter((p) => p.trim()).length,
+        avg_words_per_sentence: Number((W0 / sentences).toFixed(1)), reading_time_seconds: Math.round((words.length / 238) * 60), speaking_time_seconds: Math.round((words.length / 150) * 60),
+        flesch_reading_ease: Number(ease.toFixed(1)), grade_level: Number(Math.max(0, grade).toFixed(1)),
+        top_words: [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10), note: "Readability formulas are tuned for English.", as_of: now() };
+    },
+  },
+  {
+    path: "/language-detect", price: "$0.001", label: "Language detection",
+    description: "Language detection: which language is this text in? ISO 639-3 code, English name and confidence, plus the runner-up guesses, for 80+ languages. Route content to the right translator or model. $0.001, no API key.",
+    params: { text: { required: true, example: "Bonjour, je voudrais acheter du pain pour ce soir.", pattern: /^[\s\S]{10,5000}$/, message: "text must be 10-5000 characters" } },
+    output_example: { language: "fra", name: "French", confidence: 1, alternatives: [{ code: "cat", name: "Catalan", score: 0.81 }] },
+    run: async (q) => {
+      const { francAll } = await import("franc-min");
+      const all = francAll(q.text, { minLength: 10 }).slice(0, 4);
+      if (!all.length || all[0][0] === "und") return { language: "und", name: "undetermined", confidence: 0, detail: "Too short or too mixed to tell.", as_of: now() };
+      const name = (c: string) => LANG_NAMES[c] ?? c;
+      return { language: all[0][0], name: name(all[0][0]), confidence: Number(all[0][1].toFixed(3)), alternatives: all.slice(1).map(([c, s]) => ({ code: c, name: name(c), score: Number(s.toFixed(3)) })), as_of: now() };
+    },
+  },
+  {
+    path: "/earthquakes", price: "$0.001", label: "Recent earthquakes",
+    description: "Recent earthquakes worldwide from the US Geological Survey: magnitude, place, time, depth, coordinates and tsunami flag, for the past hour, day or week above a magnitude you choose. $0.001, no API key.",
+    params: { period: { default: "day", enum: ["hour", "day", "week"] }, min_magnitude: { default: "4.5", enum: ["significant", "4.5", "2.5", "1.0", "all"] } },
+    output_example: { period: "day", min_magnitude: "4.5", count: 13, quakes: [{ magnitude: 4.8, place: "179 km WSW of Gorontalo, Indonesia", time: "2026-12-01T…", depth_km: 35, tsunami: false }] },
+    run: async (q) => {
+      const period = q.period || "day", mag = q.min_magnitude || "4.5";
+      const j: any = await cached(`usgs:${mag}:${period}`, () => getJson(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/${mag}_${period}.geojson`)).catch(() => null);
+      if (!j?.features) return null;
+      return { period, min_magnitude: mag, count: j.features.length, quakes: j.features.slice(0, 100).map((f: any) => ({ magnitude: f.properties.mag, place: f.properties.place,
+        time: new Date(f.properties.time).toISOString(), depth_km: f.geometry?.coordinates?.[2] ?? null, lat: f.geometry?.coordinates?.[1] ?? null, lon: f.geometry?.coordinates?.[0] ?? null,
+        tsunami: f.properties.tsunami === 1, alert: f.properties.alert ?? null, url: f.properties.url })), source: "USGS (public domain)", as_of: now() };
+    },
+  },
+  {
+    path: "/fear-greed", price: "$0.001", label: "Crypto fear and greed index",
+    description: "Crypto Fear & Greed Index: today's market sentiment score 0-100 (extreme fear to extreme greed) with its label, plus the last 7 days and the change, from alternative.me. A one-number mood check for trading bots. $0.001, no API key.",
+    params: {},
+    output_example: { value: 12, label: "Extreme Fear", change_7d: -9, history: [{ date: "2026-12-01", value: 12, label: "Extreme Fear" }] },
+    run: async () => {
+      const j: any = await cached("fng:7", () => getJson("https://api.alternative.me/fng/?limit=7")).catch(() => null);
+      const d = j?.data; if (!Array.isArray(d) || !d.length) return null;
+      const row = (x: any) => ({ date: new Date(Number(x.timestamp) * 1000).toISOString().slice(0, 10), value: Number(x.value), label: x.value_classification });
+      return { value: Number(d[0].value), label: d[0].value_classification, change_1d: d[1] ? Number(d[0].value) - Number(d[1].value) : null,
+        change_7d: d[6] ? Number(d[0].value) - Number(d[6].value) : null, history: d.map(row), source: "alternative.me Crypto Fear & Greed Index", as_of: now() };
+    },
+  },
+  {
+    path: "/treasury-yields", price: "$0.001", label: "US Treasury yields",
+    description: "US Treasury yield curve: today's par yields from 1 month to 30 years from the US Treasury, with the change since the previous day and the 2y-10y spread (inversion check). For finance and macro agents. $0.001, no API key.",
+    params: {},
+    output_example: { date: "2026-11-30", yields: { "3 Mo": 4.32, "2 Yr": 4.74, "10 Yr": 4.93, "30 Yr": 5.31 }, spread_2y_10y: 0.19, inverted: false },
+    run: async () => {
+      const y = new Date().getUTCFullYear();
+      const csv: string | null = await cached(`ust:${y}`, async () => {
+        const r = await fetch(`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/${y}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${y}&page&_format=csv`, { signal: AbortSignal.timeout(15_000) });
+        if (!r.ok) throw new Error(`treasury ${r.status}`);
+        return r.text();
+      }).catch(() => null);
+      if (!csv) return null;
+      const lines = csv.trim().split(/\r?\n/);
+      const head = lines[0].split(",").map((h) => h.replace(/"/g, ""));
+      const parse = (l: string) => { const v = l.split(","); return Object.fromEntries(head.slice(1).map((h, i) => [h, v[i + 1] === "" || v[i + 1] == null ? null : Number(v[i + 1])])); };
+      const today = parse(lines[1]), prev = lines[2] ? parse(lines[2]) : null;
+      const s = today["10 Yr"] != null && today["2 Yr"] != null ? Number((today["10 Yr"]! - today["2 Yr"]!).toFixed(2)) : null;
+      const [mm, dd, yy] = lines[1].split(",")[0].replace(/"/g, "").split("/");
+      return { date: yy && mm && dd ? `${yy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}` : lines[1].split(",")[0], yields: today, change_bp: prev ? Object.fromEntries(Object.keys(today).map((k) => [k, today[k] != null && prev[k] != null ? Math.round((today[k]! - prev[k]!) * 100) : null])) : null,
+        spread_2y_10y: s, inverted: s != null ? s < 0 : null, source: "US Department of the Treasury (public domain)", as_of: now() };
+    },
+  },
+
 ];
+
+// ─── Helpers for batch 2 ─────────────────────────────────────────────────────
+const BLOCK_SECONDS: Record<string, number> = { base: 0.2, eth: 12, arbitrum: 0.25, optimism: 2, polygon: 2.1 };
+const STABLES: Record<string, Record<string, string>> = {
+  base: { USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", USDT: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", DAI: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", WETH: "0x4200000000000000000000000000000000000006" },
+  eth: { USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7", DAI: "0x6B175474E89094C44Da98b954EedeAC495271d0F", WETH: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
+  arbitrum: { USDC: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", USDT: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", DAI: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", WETH: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1" },
+  optimism: { USDC: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", USDT: "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", DAI: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", WETH: "0x4200000000000000000000000000000000000006" },
+  polygon: { USDC: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", USDT: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", DAI: "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063", WETH: "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619" },
+};
+function normalizeName(n: string): string | null { try { return normalize(n.trim()); } catch { return null; } }
+let RDAP_MAP: { at: number; map: Record<string, string> } | null = null;
+async function rdapBaseFor(tld: string): Promise<string | null> {
+  if (!RDAP_MAP || Date.now() - RDAP_MAP.at > 24 * 3600_000) {
+    const b: any = await getJson("https://data.iana.org/rdap/dns.json");
+    const map: Record<string, string> = {};
+    for (const [tlds, urls] of b.services) for (const x of tlds) map[x] = urls[0];
+    RDAP_MAP = { at: Date.now(), map };
+  }
+  return RDAP_MAP.map[tld] ?? null;
+}
+const LANG_NAMES: Record<string, string> = { eng: "English", fra: "French", spa: "Spanish", deu: "German", ita: "Italian", por: "Portuguese", nld: "Dutch", rus: "Russian", ukr: "Ukrainian",
+  pol: "Polish", tur: "Turkish", arb: "Arabic", cmn: "Chinese (Mandarin)", jpn: "Japanese", kor: "Korean", hin: "Hindi", ben: "Bengali", vie: "Vietnamese", ind: "Indonesian", zlm: "Malay",
+  tha: "Thai", swe: "Swedish", nob: "Norwegian", dan: "Danish", fin: "Finnish", ces: "Czech", slk: "Slovak", hun: "Hungarian", ron: "Romanian", ell: "Greek", heb: "Hebrew",
+  pes: "Persian", urd: "Urdu", tam: "Tamil", tel: "Telugu", mar: "Marathi", cat: "Catalan", glg: "Galician", hrv: "Croatian", srp: "Serbian", bul: "Bulgarian", tgl: "Tagalog", swh: "Swahili" };
 
 // A compact disposable-email list (the most common throwaway providers).
 const DISPOSABLE = new Set([
