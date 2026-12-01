@@ -266,9 +266,9 @@ function accept(price: string, description: string) {
 }
 
 export const cryptoRoutes = {
-  "GET /onchain/token": accept(PRICE_TOKEN, "On-chain token snapshot: price, liquidity, volume, 24h change, FDV"),
-  "GET /onchain/trending": accept(PRICE_TRENDING, "Trending DEX pools for a chain"),
-  "GET /onchain/new": accept(PRICE_NEW, "Newly launched DEX pools for a chain (launch hunting)"),
+  "GET /onchain/token": accept(PRICE_TOKEN, "DEX token data for any token address or name: price, liquidity, 24h volume, 24h change, FDV and market cap from the deepest pool. Base, Ethereum, Solana and more. For trading bots, $0.003, no API key."),
+  "GET /onchain/trending": accept(PRICE_TRENDING, "Trending tokens and hot DEX pools right now on Base, Ethereum, Solana and other chains: price, liquidity, volume and 24h change for each. Memecoin and new token discovery for trading bots. $0.003, no API key."),
+  "GET /onchain/new": accept(PRICE_NEW, "New token launches: newly created DEX pools on Base, Solana and other chains with price, liquidity and age, for sniper and launch-hunting bots. Pair with /verdict for a rug check. $0.003, no API key."),
   "GET /onchain/defi": accept(PRICE_DEFI, "Chain TVL + top DeFi protocols"),
 };
 

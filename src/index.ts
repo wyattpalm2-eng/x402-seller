@@ -23,7 +23,7 @@ import { cryptoRouter, cryptoRoutes, cryptoCatalog, validateOnchain } from "./cr
 import { safetyRouter, safetyRoutes, safetyCatalog, validateSafety } from "./safety.js";
 import { derivsRouter, derivsRoutes, derivsCatalog, validateDerivs } from "./derivs.js";
 import { screenRouter, screenRoutes, screenCatalog, validateScreen } from "./screen.js";
-import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet } from "./composites.js";
+import { compositesRouter, compositesRoutes, compositesCatalog, validateVet, validateVerdict, validateBrief, vetToken, verdictFromVet, VERDICT_ALIASES } from "./composites.js";
 import { historyRouter, historyRoutes, historyCatalog, validateLiquidity, startHistory } from "./history.js";
 import { alphaRouter, alphaRoutes, alphaCatalog, validateAlpha } from "./alpha.js";
 import { weatherRouter, weatherRoutes, weatherCatalog, validateWeather, gateConsensus } from "./ported/weather-consensus.js";
@@ -164,10 +164,10 @@ function accept(price: string, description: string) {
 }
 
 const routes = {
-  "GET /price": accept(PRICES.price, "Spot crypto price"),
-  "GET /prices": accept(PRICES.prices, "Up to 20 spot crypto prices in one call"),
-  "GET /stock": accept(PRICES.stock, "Stock/ETF quote"),
-  "GET /markets": accept(PRICES.markets, "Top crypto market snapshot"),
+  "GET /price": accept(PRICES.price, "Real-time spot price in USD for any crypto symbol (BTC, ETH, SOL and thousands more) from Coinbase, with the source timestamp. $0.003 per call, no API key: the cheapest live crypto price for trading bots and AI agents."),
+  "GET /prices": accept(PRICES.prices, "Batch crypto prices: up to 20 spot prices in USD in one call (BTC, ETH, SOL, any symbol), each settling independently so one bad symbol never sinks the batch. $0.005, no API key, built for portfolio and trading bots."),
+  "GET /stock": accept(PRICES.stock, "Stock price and ETF quote: last price, change and volume for any US ticker (AAPL, TSLA, NVDA, SPY). $0.003 per call, no API key, for trading bots and AI agents."),
+  "GET /markets": accept(PRICES.markets, "Top cryptocurrencies by market cap with price, market cap, rank and 24h change in one call: a crypto market overview for trading bots. $0.003, no API key."),
   ...premiumRoutes,
   ...cryptoRoutes,
   ...safetyRoutes,
@@ -838,7 +838,7 @@ app.use((req, res, next) => {
   else if (req.path === "/derivs") err = validateDerivs(q);
   else if (req.path === "/screen") err = validateScreen(q);
   else if (req.path === "/vet") err = validateVet(q);
-  else if (req.path === "/verdict") err = validateVerdict(q);
+  else if (req.path === "/verdict" || VERDICT_ALIASES.some((a) => a.path === req.path)) err = validateVerdict(q);
   else if (req.path === "/brief") err = validateBrief(q);
   else if (req.path === "/alpha/launches") err = validateAlpha(q);
   else if (req.path === "/weather/consensus") err = validateWeather(q);

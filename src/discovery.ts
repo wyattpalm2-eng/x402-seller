@@ -19,6 +19,7 @@ import { stableDiscovery } from "./stable.js";
 import { trustDiscovery } from "./trust.js";
 import { scoreboardDiscovery } from "./scoreboard.js";
 import { price } from "./prices.js";
+import { VERDICT_ALIASES } from "./composites.js";
 
 const NETWORK = process.env.NETWORK?.trim() || "eip155:84532";
 const FACILITATOR = process.env.FACILITATOR_URL?.trim() || "https://x402.org/facilitator";
@@ -96,6 +97,23 @@ export interface Endpoint {
 
 // Exported so index.ts can derive per-route Bazaar discovery extensions from the
 // SAME spec that feeds /.well-known/x402.json — one source of truth, no drift.
+const VERDICT_ENDPOINT: Endpoint = {
+    method: "GET", path: "/verdict", price: P.verdict,
+    description: "TOKEN VERDICT: a letter grade A-F and one honest sentence for any token on Base, other EVM chains or Solana. Same engine as /vet (live buy/sell simulation, contract checks, liquidity-drain trend, rug model tested out of time), reduced to the short answer: grade, one_liner, top 3 reasons, can_sell, sell tax, 6h rug probability for fresh launches, price/liquidity/volume.",
+    input: {
+      tokenAddress: { type: "string", required: true, example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631" },
+      chain: { type: "string", required: false, default: "base", enum: ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] },
+    },
+    output_example: {
+      grade: "B", one_liner: "AERO can be sold and taxes are normal, but note: owner can mint new supply; LP not locked.",
+      verdict: "clear", confidence: "high", reasons: ["security: owner can mint new supply", "security: LP not locked"],
+      token: { symbol: "AERO" }, chain: "base", can_sell: true, sell_tax_pct: 0,
+      rug_risk_6h: { applicable: false, reason: "established token" },
+      metrics: { price_usd: 0.384, liquidity_usd: 3121367, volume_24h: null, change_24h_pct: null },
+      full_report: "/vet?chain=base&address=0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+    },
+  };
+
 export const ENDPOINTS: Endpoint[] = [
   {
     method: "GET", path: "/weather/consensus", price: P.weather,
@@ -321,22 +339,8 @@ export const ENDPOINTS: Endpoint[] = [
       liquidity_trend: { verdict: "draining_fast", change_pct_1h: -31.4, window_minutes: 190 },
     },
   },
-  {
-    method: "GET", path: "/verdict", price: P.verdict,
-    description: "TOKEN VERDICT: a letter grade A-F and one honest sentence for any token on Base, other EVM chains or Solana. Same engine as /vet (live buy/sell simulation, contract checks, liquidity-drain trend, rug model tested out of time), reduced to the short answer: grade, one_liner, top 3 reasons, can_sell, sell tax, 6h rug probability for fresh launches, price/liquidity/volume.",
-    input: {
-      tokenAddress: { type: "string", required: true, example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631" },
-      chain: { type: "string", required: false, default: "base", enum: ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] },
-    },
-    output_example: {
-      grade: "A", one_liner: "AERO passes: it can be sold, taxes are normal, and liquidity is not draining.",
-      verdict: "clear", confidence: "high", reasons: ["no red flags across contract security, live simulation, and liquidity trend"],
-      token: { symbol: "AERO" }, chain: "base", can_sell: true, sell_tax_pct: 0,
-      rug_risk_6h: { applicable: false, reason: "established token" },
-      metrics: { price_usd: 0.71, liquidity_usd: 21500000, volume_24h: 9800000, change_24h_pct: -2.1 },
-      full_report: "/vet?chain=base&address=0x940181a94a35a4569e4529a3cdfb74e38fd98631",
-    },
-  },
+  VERDICT_ENDPOINT,
+  ...VERDICT_ALIASES.map((a) => ({ ...VERDICT_ENDPOINT, path: a.path, description: a.description })),
   {
     method: "GET", path: "/brief", price: P.brief,
     description: "ANSWER: one-call market regime read for a symbol. Spot + 24h move + perp funding/OI + market sentiment distilled to risk_on / risk_off / neutral with reasons. One call arms a trading agent's context window.",

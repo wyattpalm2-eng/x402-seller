@@ -318,6 +318,25 @@ compositesRouter.get("/vet", (req: Request, res: Response) => {
   return serve(res, "GET /vet", priceToUsd(PRICE_VET), address.slice(0, 12), () => vetToken(chain, address));
 });
 
+// Search-named entry points to the same engine. Bazaar search (hybrid keyword + semantic) ranks a
+// resource by whether the query words appear in its URL and the start of its description: on
+// 2026-12-01 every top result for "honeypot" and "rug check" had them in the path
+// (/honeypot-check, /rug-check), and /vet or /verdict matched neither. Same answer as /verdict.
+export const VERDICT_ALIASES: { path: string; description: string }[] = [
+  { path: "/rug-check", description: "Rug check for any token before you buy: rug pull risk grade A to F, honeypot test (can it be sold), sell tax and a one-line verdict. Base, EVM chains and Solana. Live buy/sell simulation, contract checks, liquidity-drain trend and a rug model whose avoid band rugged 95% out of time. $0.01, no API key." },
+  { path: "/honeypot-check", description: "Honeypot check: can this token be sold after you buy it? Live sell simulation, sell tax, plus rug pull risk grade A to F and a one-line verdict. Base, EVM chains and Solana. $0.01 per check, no API key, pay with x402." },
+  { path: "/token-safety", description: "Token safety check: is this token safe to buy? Grade A to F for rug pull and honeypot risk, can_sell from a live simulation, sell tax, 6h rug probability for fresh launches. Base, EVM chains and Solana. $0.01, no API key." },
+  { path: "/scam-check", description: "Scam token check: is this token a scam, rug pull or honeypot? Grade A to F with the reasons, live sell test, sell tax and a one-line answer. Base, EVM chains and Solana. $0.01 per check, no API key." },
+  { path: "/token-verdict", description: "Token verdict: grade A to F and a one-line answer for any Base, EVM or Solana token (rug pull, honeypot, sell tax, liquidity). Built for trading bots to call before every swap. $0.01, no API key." },
+];
+for (const a of VERDICT_ALIASES) {
+  compositesRouter.get(a.path, (req: Request, res: Response) => {
+    const chain = String(req.query.chain ?? "base").toLowerCase().trim();
+    const address = String(req.query.tokenAddress ?? req.query.address ?? "");
+    return serve(res, `GET ${a.path}`, priceToUsd(PRICE_VERDICT), address.slice(0, 12), () => tokenVerdict(chain, address));
+  });
+}
+
 compositesRouter.get("/verdict", (req: Request, res: Response) => {
   const chain = String(req.query.chain ?? "base").toLowerCase().trim();
   const address = String(req.query.tokenAddress ?? req.query.address ?? "");
@@ -341,6 +360,7 @@ function accept(price: string, description: string) {
 export const compositesRoutes = {
   "GET /vet": accept(PRICE_VET, "Flagship one-call token go/no-go: clear / caution / avoid with reasons, from a live buy/sell simulation, contract analysis, liquidity-drain trend, wash-trading check and a rug model fit on 3,354 graded launches. When it says avoid on a fresh launch, 95% of those tokens rugged within 6h on an out-of-time test of 1,007 tokens it never saw. It never calls a fresh launch safe (about 56% of them rug), and judges established tokens on their sell simulation and taxes. See /model."),
   "GET /verdict": accept(PRICE_VERDICT, "Token verdict: a letter grade (A to F) and a one-line answer for any Base, EVM or Solana token, from a live buy/sell simulation, contract checks, liquidity trend and a rug model tested out of time. Includes can_sell, sell tax, 6h rug probability for fresh launches, and price/liquidity/volume. Not financial advice."),
+  ...Object.fromEntries(VERDICT_ALIASES.map((a) => [`GET ${a.path}`, accept(PRICE_VERDICT, a.description)])),
   "GET /brief": accept(PRICE_BRIEF, "One-call market regime brief: spot + funding/OI + sentiment → risk_on/risk_off verdict"),
 };
 
@@ -357,6 +377,7 @@ export const compositesCatalog = [
     params: "?tokenAddress=0x…&chain=base",
     desc: "Token verdict: grade A–F + one line, from the same engine as /vet. Base, EVM chains and Solana.",
   },
+  ...VERDICT_ALIASES.map((a) => ({ route: `GET ${a.path}`, price: PRICE_VERDICT, params: "?tokenAddress=0x…&chain=base", desc: a.description.split(":")[0] + " (same engine as /verdict)." })),
   {
     route: "GET /brief",
     price: PRICE_BRIEF,
