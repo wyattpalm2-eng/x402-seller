@@ -26,6 +26,7 @@ import { liquidityTrend, track as trackLiquidity } from "./history.js";
 import { getReceiveAddress } from "./wallet.js";
 import { priceToUsd } from "./stats.js";
 import { price } from "./prices.js";
+import { newBasePools } from "./onchainlaunches.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 export const PRICE_ALPHA = price("PRICE_ALPHA");
@@ -64,11 +65,24 @@ export async function launchRadar(chainKey: string): Promise<any | null> {
   const isSol = chainKey === "solana";
   const valid = (a: string) => (isSol ? SOL_ADDR.test(a) : EVM_ADDR.test(a));
 
-  const j = await getJson(`https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(gt)}/new_pools`);
+  // GeckoTerminal rate-limits Render's shared IP; on Base, read new pools from the DEX factories
+  // instead (src/onchainlaunches.ts) so the radar still answers.
+  let j: any = null;
+  let source = "geckoterminal";
+  try {
+    j = await getJson(`https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(gt)}/new_pools`);
+  } catch (e) {
+    if (chainKey !== "base") throw e;
+  }
+  let onchain: any[] | null = null;
+  if (!(j?.data ?? []).length && chainKey === "base") {
+    onchain = (await newBasePools(2, MAX_SCAN).catch(() => [])).map((p) => ({ address: p.address, name: p.symbol ? `${p.symbol} / ${p.dex}` : p.name, created_at: p.created_at, liquidity_usd: p.liquidity_usd, fdv_usd: null, volume_24h: null }));
+    source = "onchain (Uniswap V2/V3/V4, Aerodrome)";
+  }
   const pools: any[] = (j?.data ?? []).slice(0, MAX_SCAN);
 
   // Extract the base-token address from each fresh pool (id like "base_0x..").
-  const cand = pools
+  const cand = onchain ?? pools
     .map((p) => {
       const id = String(p?.relationships?.base_token?.data?.id ?? "");
       const m = /_([1-9A-HJ-NP-Za-km-z]{32,44}|0x[a-fA-F0-9]{40})$/.exec(id);
@@ -155,6 +169,7 @@ export async function launchRadar(chainKey: string): Promise<any | null> {
       : `0 provably safe this batch · ${summary.caution} have clean contracts but UNLOCKED LP (rug-pull risk) · ${summary.avoid} honeypot traps to avoid`,
     summary,
     launches: scored, // ranked by liquidity depth (deepest first), with a per-token rug verdict
+    discovery_source: source, // onchain = GeckoTerminal was unavailable; Uniswap V4 pools then carry no liquidity figure
     verdict_scale: {
       ok: "clean contract AND LP provably locked/burned — genuinely lower risk",
       warning: "clean contract but LP NOT locked — the usual fresh-launch state; most rugs are LP pulls a contract scan can't foresee, so treat as ape-at-your-own-risk",

@@ -16,6 +16,7 @@ import { getReceiveAddress } from "./wallet.js";
 import { recordSale, priceToUsd } from "./stats.js";
 import { price } from "./prices.js";
 import { onchainSnapshot } from "./onchainmarket.js";
+import { newBasePools } from "./onchainlaunches.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 
@@ -170,9 +171,22 @@ export async function tokenSnapshot(address?: string, query?: string, chainKey?:
 
 async function poolsFeed(chainKey: string, kind: "trending_pools" | "new_pools") {
   const ci = chainInfo(chainKey)!; // validated upstream
-  const j = await cached(`gt:${kind}:${ci.gt}`, () =>
-    getJson(`https://api.geckoterminal.com/api/v2/networks/${ci.gt}/${kind}`),
-  );
+  let j: any;
+  try {
+    j = await cached(`gt:${kind}:${ci.gt}`, () =>
+      getJson(`https://api.geckoterminal.com/api/v2/networks/${ci.gt}/${kind}`),
+    );
+  } catch (e) {
+    // GeckoTerminal rate-limits Render's shared IP. New Base pools can be read from the DEX
+    // factories instead (src/onchainlaunches.ts); trending has no on-chain equivalent.
+    if (kind !== "new_pools" || ci.key !== "base") throw e;
+    const pools = (await cached("oc:new_pools:base", () => newBasePools(2, 15))).map((p) => ({
+      name: p.symbol ? `${p.symbol} / ${p.dex}` : p.name, pool_address: p.pool_address, token_address: p.address,
+      price_usd: null, liquidity_usd: p.liquidity_usd, volume_24h: null, price_change_24h_pct: null, fdv: null, market_cap: null,
+      created_at: p.created_at, txns_24h: null, dex: p.dex,
+    }));
+    return { chain: ci.key, count: pools.length, pools, source: "onchain (Uniswap V2/V3/V4, Aerodrome)", note: "GeckoTerminal was unavailable; pools read from the DEX factory events. Uniswap V4 pools carry no liquidity figure.", as_of: new Date().toISOString() };
+  }
   const pools = (j?.data ?? []).slice(0, 15).map(normalizeGtPool);
   return { chain: ci.key, count: pools.length, pools, source: "geckoterminal", as_of: new Date().toISOString() };
 }
