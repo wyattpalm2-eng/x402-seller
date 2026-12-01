@@ -577,7 +577,8 @@ discoveryRouter.get(["/.well-known/x402.json", "/.well-known/x402"], (req: Reque
   });
 });
 
-discoveryRouter.get(["/.well-known/agent.json", "/.well-known/agent"], (req: Request, res: Response) => {
+// /.well-known/agent-card.json is the A2A v0.3 path; agent directories crawl it.
+discoveryRouter.get(["/.well-known/agent.json", "/.well-known/agent", "/.well-known/agent-card.json"], (req: Request, res: Response) => {
   const base = baseUrl(req);
   res.json({
     name: NAME,
