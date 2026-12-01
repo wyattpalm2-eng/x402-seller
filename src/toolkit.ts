@@ -762,7 +762,7 @@ const ALL_TOOLS: Tool[] = [
   },
   {
     path: "/treasury-yields", price: "$0.001", label: "US Treasury yields",
-    description: "US Treasury yield curve: today's par yields from 1 month to 30 years from the US Treasury, with the change since the previous day and the 2y-10y spread (inversion check). For finance and macro agents. $0.001, no API key.",
+    description: "US Treasury yield curve: today's par yields from 1 month to 30 years from the US Treasury (FRED as the fallback), with the change since the previous day and the 2y-10y spread (inversion check). For finance and macro agents. $0.001, no API key.",
     params: {},
     output_example: { date: "2026-11-30", yields: { "3 Mo": 4.32, "2 Yr": 4.74, "10 Yr": 4.93, "30 Yr": 5.31 }, spread_2y_10y: 0.19, inverted: false },
     run: async () => {
@@ -772,7 +772,7 @@ const ALL_TOOLS: Tool[] = [
         if (!r.ok) throw new Error(`treasury ${r.status}`);
         return r.text();
       }).catch(() => null);
-      if (!csv) return null;
+      if (!csv) return fredYields();
       const lines = csv.trim().split(/\r?\n/);
       const head = lines[0].split(",").map((h) => h.replace(/"/g, ""));
       const parse = (l: string) => { const v = l.split(","); return Object.fromEntries(head.slice(1).map((h, i) => [h, v[i + 1] === "" || v[i + 1] == null ? null : Number(v[i + 1])])); };
@@ -1973,6 +1973,80 @@ const ALL_TOOLS: Tool[] = [
     output_example: { query: "Coinbase", results: [{ title: "Coinbase launches…", url: "https://…", source: "Reuters", snippet: "…", date: "2 hours ago" }], provider: "serper" },
     run: (q) => searchWeb(q.q, Math.min(20, Math.max(1, Number(q.num || 10))), q.country, "news"),
   },
+  // ─── Batch 8: work an agent cannot do with a plain GET (no upstream key needed) ─
+  {
+    path: "/pdf-to-text", price: "$0.003", label: "PDF to text",
+    description: "PDF to text: give a PDF URL (paper, filing, invoice, manual, report) and get its text page by page, plus title, author, page count and word count. Up to 15 MB and 200 pages. For research and document agents. $0.003, no API key.",
+    params: { url: { required: true, example: "https://arxiv.org/pdf/1706.03762", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL to a PDF" },
+      pages: { example: "1-3", pattern: /^\d{1,3}(-\d{1,3})?$/, description: "only these pages, e.g. 2 or 1-5" } },
+    output_example: { url: "https://arxiv.org/pdf/1706.03762", title: "Attention Is All You Need", page_count: 15, words: 6094, pages: [{ page: 1, text: "Attention Is All You Need …" }] },
+    run: async (q) => {
+      const buf = await fetchBinary(q.url, 15 * 1024 * 1024);
+      if (!buf || buf.subarray(0, 1024).indexOf("%PDF") < 0) return null;
+      const { getDocumentProxy, extractText, getMeta } = await import("unpdf");
+      const pdf = await getDocumentProxy(new Uint8Array(buf));
+      const total = pdf.numPages;
+      const [a, b] = (q.pages || `1-${Math.min(total, 200)}`).split("-").map(Number);
+      const from = Math.max(1, a), to = Math.min(total, b ?? a, from + 199);
+      const { text } = await extractText(pdf, { mergePages: false });
+      const pages = (text as string[]).slice(from - 1, to).map((t, i) => ({ page: from + i, text: t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() }));
+      const meta: any = await getMeta(pdf).catch(() => ({}));
+      const words = pages.reduce((s, p) => s + (p.text.match(/\S+/g)?.length ?? 0), 0);
+      return { url: q.url, title: meta?.info?.Title || null, author: meta?.info?.Author || null, created: meta?.info?.CreationDate || null, page_count: total, pages_returned: `${from}-${to}`, words,
+        scanned_image_pdf: words === 0 ? "no text layer; this PDF is probably scanned images and needs OCR" : undefined, pages, as_of: now() };
+    },
+  },
+  {
+    path: "/calculate", price: "$0.001", label: "Calculator",
+    description: "Calculator: exact math an LLM gets wrong. Arithmetic with big numbers, percentages, powers, roots, logs, trig, statistics (mean, median, std), combinatorics, and unit conversion (5 miles to km, 72 degF to degC, 3 GB to MB). $0.001, no API key.",
+    params: { expr: { required: true, example: "(1.0725^30 - 1) * 100", pattern: /^[\s\S]{1,300}$/, message: "expr must be 1-300 characters" }, precision: { default: "14", pattern: /^\d{1,2}$/, message: "precision must be 1-64 significant digits" } },
+    output_example: { expr: "(1.0725^30 - 1) * 100", result: "716.43013359718", type: "bignumber" },
+    run: async (q) => {
+      if (/\b(import|createUnit|evaluate|parse|simplify|derivative|resolve|reviver|compile|chain|matrix|zeros|ones|range|identity|random|pickRandom|randomInt)\b/.test(q.expr)) return { expr: q.expr, error: "that function is not available here" };
+      const ev = await safeMath();
+      try {
+        const r = ev.evaluate(q.expr);
+        const fmt = ev.format(r, { precision: Math.min(64, Math.max(1, Number(q.precision || 14))) });
+        return { expr: q.expr, result: fmt, type: ev.typeOf(r).toLowerCase(), as_of: now() };
+      } catch (e: any) { return { expr: q.expr, error: String(e?.message ?? e).slice(0, 200) }; }
+    },
+  },
+  {
+    path: "/bluesky-search", price: "$0.002", label: "Bluesky post search",
+    description: "Bluesky search: posts matching any keyword, hashtag or phrase, latest or top, with author, text, likes, reposts, replies, time and link. Social listening for agents tracking a brand, coin or topic. $0.002, no API key.",
+    params: { q: { required: true, example: "bitcoin", pattern: /^[\s\S]{1,100}$/, message: "q must be 1-100 characters" }, sort: { default: "latest", enum: ["latest", "top"], message: "sort must be latest or top" }, limit: { default: "25", pattern: /^\d{1,3}$/, message: "limit must be 1-100" } },
+    output_example: { query: "bitcoin", count: 25, posts: [{ author: "alice.bsky.social", name: "Alice", text: "…", likes: 12, reposts: 3, replies: 1, at: "2026-12-01T19:02:11.000Z", url: "https://bsky.app/profile/alice.bsky.social/post/3m…" }] },
+    run: async (q) => {
+      const j: any = await getJson(`https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(q.q)}&sort=${q.sort || "latest"}&limit=${Math.min(100, Math.max(1, Number(q.limit || 25)))}`).catch(() => null);
+      if (!j?.posts) return null;
+      return { query: q.q, sort: q.sort || "latest", count: j.posts.length, posts: j.posts.map(bskyPost), source: "Bluesky public AppView", as_of: now() };
+    },
+  },
+  {
+    path: "/bluesky-profile", price: "$0.001", label: "Bluesky profile",
+    description: "Bluesky profile: any account's display name, bio, followers, following, post count, creation date and verification status by handle or DID. For agents checking who is behind an account. $0.001, no API key.",
+    params: { handle: { required: true, example: "bsky.app", pattern: /^(@?[a-zA-Z0-9.-]{3,253}|did:[a-z]+:[a-zA-Z0-9._:%-]{1,200})$/, message: "handle must be a Bluesky handle (alice.bsky.social) or DID" } },
+    output_example: { handle: "bsky.app", name: "Bluesky", followers: 32000000, following: 5, posts: 700, created: "2023-04-12T04:53:57.057Z" },
+    run: async (q) => {
+      const p: any = await getJson(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(q.handle.replace(/^@/, ""))}`).catch(() => null);
+      if (!p?.did) return null;
+      return { handle: p.handle, did: p.did, name: p.displayName ?? null, bio: p.description ?? null, followers: p.followersCount ?? 0, following: p.followsCount ?? 0, posts: p.postsCount ?? 0,
+        created: p.createdAt ?? null, verified: p.verification?.verifiedStatus === "valid", labels: (p.labels ?? []).map((l: any) => l.val), url: `https://bsky.app/profile/${p.handle}`, as_of: now() };
+    },
+  },
+  {
+    path: "/bluesky-posts", price: "$0.002", label: "Bluesky account posts",
+    description: "Bluesky posts by account: the latest posts from any handle with text, likes, reposts, replies, time and link; reposts and replies optional. For agents following founders, projects and news accounts. $0.002, no API key.",
+    params: { handle: { required: true, example: "bsky.app", pattern: /^(@?[a-zA-Z0-9.-]{3,253}|did:[a-z]+:[a-zA-Z0-9._:%-]{1,200})$/, message: "handle must be a Bluesky handle or DID" }, limit: { default: "20", pattern: /^\d{1,3}$/, message: "limit must be 1-100" },
+      include_replies: { default: "false", enum: ["true", "false"], message: "include_replies must be true or false" } },
+    output_example: { handle: "bsky.app", count: 20, posts: [{ text: "…", likes: 120, reposts: 14, replies: 9, at: "2026-12-01T17:00:00.000Z", url: "https://bsky.app/profile/bsky.app/post/3m…" }] },
+    run: async (q) => {
+      const h = q.handle.replace(/^@/, "");
+      const j: any = await getJson(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(h)}&limit=${Math.min(100, Math.max(1, Number(q.limit || 20)))}&filter=${q.include_replies === "true" ? "posts_with_replies" : "posts_no_replies"}`).catch(() => null);
+      if (!j?.feed) return null;
+      return { handle: h, count: j.feed.length, posts: j.feed.map((f: any) => ({ ...bskyPost(f.post), repost_by: f.reason?.$type?.includes("Repost") ? f.reason.by?.handle ?? null : undefined })), source: "Bluesky public AppView", as_of: now() };
+    },
+  },
 ];
 export const TOOLS: Tool[] = ALL_TOOLS.filter((t) => !t.needs || t.needs.some((k) => process.env[k]?.trim()));
 
@@ -2087,6 +2161,57 @@ async function searchWeb(query: string, num: number, country: string | undefined
     catch { /* try the next provider */ }
   }
   return null;
+}
+
+/** Treasury constant-maturity yields from FRED's keyless CSV, in the same shape as the Treasury answer. */
+async function fredYields(): Promise<any | null> {
+  const ids: [string, string][] = [["1 Mo", "DGS1MO"], ["3 Mo", "DGS3MO"], ["6 Mo", "DGS6MO"], ["1 Yr", "DGS1"], ["2 Yr", "DGS2"], ["5 Yr", "DGS5"], ["10 Yr", "DGS10"], ["20 Yr", "DGS20"], ["30 Yr", "DGS30"]];
+  const since = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
+  const csv: string | null = await cached(`fred:ust:${since}`, async () => {
+    const r = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${ids.map(([, id]) => id).join(",")}&cosd=${since}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`fred ${r.status}`); return r.text();
+  }).catch(() => null);
+  if (!csv) return null;
+  const rows = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(",")).filter((v) => v[7] && v[7] !== "." && v[7] !== "");
+  if (!rows.length) return null;
+  const obj = (v: string[]) => Object.fromEntries(ids.map(([k], i) => [k, v[i + 1] && v[i + 1] !== "." ? Number(v[i + 1]) : null]));
+  const today = obj(rows[rows.length - 1]), prev = rows.length > 1 ? obj(rows[rows.length - 2]) : null;
+  const s = today["10 Yr"] != null && today["2 Yr"] != null ? Number((today["10 Yr"]! - today["2 Yr"]!).toFixed(2)) : null;
+  return { date: rows[rows.length - 1][0], yields: today, change_bp: prev ? Object.fromEntries(Object.keys(today).map((k) => [k, today[k] != null && prev[k] != null ? Math.round((today[k]! - prev[k]!) * 100) : null])) : null,
+    spread_2y_10y: s, inverted: s != null ? s < 0 : null, source: "US Treasury constant-maturity yields via FRED (St. Louis Fed)", as_of: now() };
+}
+// ─── Helpers for batch 8 ─────────────────────────────────────────────────────
+/** Binary GET with the same SSRF guard as fetchPage: public addresses only, every redirect hop re-checked. */
+async function fetchBinary(url: string, maxBytes: number): Promise<Buffer | null> {
+  let current = url;
+  for (let hop = 0; hop <= 5; hop++) {
+    await W.assertSafeUrl(current);
+    const r = await fetch(current, { redirect: "manual", headers: { "user-agent": UA }, signal: AbortSignal.timeout(25_000) });
+    if (r.status >= 300 && r.status < 400) { const loc = r.headers.get("location"); if (!loc) return null; current = new URL(loc, current).toString(); continue; }
+    if (!r.ok || !r.body) return null;
+    if (Number(r.headers.get("content-length") || 0) > maxBytes) return null;
+    const chunks: Buffer[] = []; let n = 0;
+    for await (const c of r.body as any) { n += c.length; if (n > maxBytes) return null; chunks.push(Buffer.from(c)); }
+    return Buffer.concat(chunks);
+  }
+  return null;
+}
+/** mathjs with everything that could reach outside the expression switched off (per mathjs's security guide). */
+let MATH: any = null;
+async function safeMath(): Promise<any> {
+  if (MATH) return MATH;
+  const { create, all } = await import("mathjs");
+  const m: any = create(all, { number: "BigNumber", precision: 64 });
+  const evaluate = m.evaluate, format = m.format, typeOf = m.typeOf;
+  const off = () => { throw new Error("function disabled"); };
+  m.import({ import: off, createUnit: off, evaluate: off, parse: off, simplify: off, derivative: off, resolve: off, reviver: off, compile: off }, { override: true });
+  MATH = { evaluate, format, typeOf };
+  return MATH;
+}
+function bskyPost(p: any) {
+  const rkey = String(p.uri ?? "").split("/").pop();
+  return { author: p.author?.handle ?? null, name: p.author?.displayName ?? null, text: p.record?.text ?? "", likes: p.likeCount ?? 0, reposts: p.repostCount ?? 0, replies: p.replyCount ?? 0, quotes: p.quoteCount ?? 0,
+    at: p.record?.createdAt ?? p.indexedAt ?? null, url: p.author?.handle && rkey ? `https://bsky.app/profile/${p.author.handle}/post/${rkey}` : null };
 }
 
 // ─── Helpers for batch 5 ─────────────────────────────────────────────────────
@@ -2257,7 +2382,16 @@ for (const tool of TOOLS) {
   toolkitRouter.get(tool.path, (req: Request, res: Response) => {
     const input = inputsFor(tool, req.query as Record<string, any>);
     return serve(res, `GET ${tool.path}`, priceToUsd(priceOf(tool)), Object.values(input ?? {}).join(",").slice(0, 32),
-      () => (input ? tool.run(input) : Promise.resolve(null)),
+      async () => {
+        if (!input) return null;
+        const r = await tool.run(input);
+        // An answer that is only an error (bad expression, bad input) is not worth paying for: 422 cancels settlement.
+        if (r && typeof r === "object" && "error" in r && !("result" in r) && Object.keys(r).length <= 3) {
+          res.status(422).json({ error: "invalid_input", code: String(r.error), detail: String((r as any).detail ?? r.error), billed: false, billing_note: "You were NOT charged.", usage: usage(tool) });
+          return null;
+        }
+        return r;
+      },
       `Nothing to return: a required input is missing, or the source had no answer for it. You were not charged. ${usage(tool)}`);
   });
 }

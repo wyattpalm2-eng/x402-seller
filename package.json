@@ -25,9 +25,11 @@
     "franc-min": "6.2.0",
     "libphonenumber-js": "1.12.6",
     "linkedom": "0.18.9",
+    "mathjs": "15.3.0",
     "qrcode": "1.5.4",
     "tsx": "^4.19.2",
     "turndown": "7.2.0",
+    "unpdf": "2.2.3",
     "viem": "^2.21.0",
     "zod": "^4.4.3"
   },

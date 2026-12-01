@@ -223,6 +223,7 @@ export async function serve(
 ) {
   try {
     const data = await fn();
+    if (res.headersSent) return; // the handler already answered (e.g. an uncharged 422 for a bad input)
     if (data == null) {
       // A buyer-agent that pays and gets a bare "no data for that request" has no
       // way to know whether it was charged, whether we are broken, or whether a
