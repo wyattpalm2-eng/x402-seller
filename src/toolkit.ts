@@ -1557,6 +1557,141 @@ export const TOOLS: Tool[] = [
     },
   },
 
+  // ─── Batch 6 (2026-12-01): DeFi, Bitcoin and macro rounding out the 50 ───
+  {
+    path: "/dex-search", price: "$0.002", label: "DEX token search",
+    description: "DEX token search: find tokens and trading pairs by name, symbol or contract address across every chain DexScreener indexes, with price, liquidity, 24h volume and pair age, deepest first. $0.002, no API key.",
+    params: { q: { required: true, example: "degen", pattern: /^[\s\S]{2,80}$/, message: "q must be 2-80 characters" }, chain: { example: "base", pattern: /^[a-z0-9-]{2,20}$/, description: "only pairs on this chain (DexScreener id, e.g. base, ethereum, solana)" } },
+    output_example: { query: "degen", pairs: [{ chain: "base", dex: "uniswap", pair: "DEGEN/WETH", token_address: "0x4ed4…", price_usd: 0.000644, liquidity_usd: 335340, volume_24h: 51200, age_days: 640 }] },
+    run: async (q) => {
+      const j: any = await cached(`ds:search:${q.q.toLowerCase()}`, () => getJson(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(q.q)}`)).catch(() => null);
+      let ps: any[] = j?.pairs ?? []; if (q.chain) ps = ps.filter((p) => p.chainId === q.chain.toLowerCase());
+      if (!ps.length) return null;
+      ps.sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
+      return { query: q.q, count: Math.min(ps.length, 20), pairs: ps.slice(0, 20).map((p) => ({ chain: p.chainId, dex: p.dexId, pair: `${p.baseToken?.symbol}/${p.quoteToken?.symbol}`, token_name: p.baseToken?.name,
+        token_address: p.baseToken?.address, pair_address: p.pairAddress, price_usd: p.priceUsd == null ? null : Number(p.priceUsd), liquidity_usd: p.liquidity?.usd ?? null, volume_24h: p.volume?.h24 ?? null,
+        change_24h_pct: p.priceChange?.h24 ?? null, age_days: p.pairCreatedAt ? Math.floor((Date.now() - p.pairCreatedAt) / 86_400_000) : null, url: p.url })), next: "Before buying any result, /verdict?tokenAddress=…", as_of: now() };
+    },
+  },
+  {
+    path: "/convert", price: "$0.0008", label: "Crypto and currency converter",
+    description: "Converter: turn an amount of any crypto or fiat into any other (ETH to USD, BTC to EUR, USDC to JPY, EUR to SOL…) at live Coinbase crypto prices and ECB fiat rates. $0.0008, no API key.",
+    params: { amount: { required: true, example: "0.5", pattern: /^\d+(\.\d+)?$/, message: "amount must be a positive number" }, from: { required: true, example: "ETH", pattern: /^[A-Za-z0-9]{2,10}$/, message: "from must be a ticker or currency code" }, to: { required: true, example: "EUR", pattern: /^[A-Za-z0-9]{2,10}$/, message: "to must be a ticker or currency code" } },
+    output_example: { amount: 0.5, from: "ETH", to: "EUR", result: 780.21, rate: 1560.42 },
+    run: async (q) => {
+      const usdOf = async (s: string): Promise<number | null> => {
+        const u = s.toUpperCase(); if (u === "USD" || u === "USDC" || u === "USDT" || u === "DAI") return 1;
+        const c = await cryptoPriceUsd(u); if (c != null && Number.isFinite(c)) return c;
+        const fx: any = await cached(`fx:USD:${u}`, () => getJson(`https://api.frankfurter.dev/v1/latest?base=USD&symbols=${u}`)).catch(() => null);
+        const r = Number(fx?.rates?.[u]); return r ? 1 / r : null;
+      };
+      const [a, b] = await Promise.all([usdOf(q.from), usdOf(q.to)]); if (a == null || b == null) return null;
+      const rate = a / b;
+      return { amount: Number(q.amount), from: q.from.toUpperCase(), to: q.to.toUpperCase(), result: Number((Number(q.amount) * rate).toPrecision(10)), rate: Number(rate.toPrecision(10)), via: "USD (Coinbase spot for crypto, ECB reference rates for fiat; stablecoins at $1)", as_of: now() };
+    },
+  },
+  {
+    path: "/stablecoin-supply", price: "$0.002", label: "Stablecoin supply by chain",
+    description: "Stablecoin supply: total USDC, USDT and DAI in circulation on Ethereum, Base, Arbitrum, Optimism and Polygon, read on-chain (totalSupply), with each chain's share. Where the dollars are. $0.002, no API key.",
+    params: { coin: { default: "USDC", enum: ["USDC", "USDT", "DAI"] } },
+    output_example: { coin: "USDC", total: 41_200_000_000, chains: [{ chain: "eth", supply: 33_100_000_000, share_pct: 80.3 }, { chain: "base", supply: 4_100_000_000, share_pct: 10 }] },
+    run: async (q) => {
+      const coin = (q.coin || "USDC").toUpperCase();
+      const rows = await Promise.all(CHAIN_NAMES.map(async (name) => {
+        const a = STABLES[name]?.[coin] as Address | undefined; if (!a) return null;
+        const c = CHAINS[name].client;
+        const [s, d] = await Promise.all([c.readContract({ address: a, abi: ERC20S, functionName: "totalSupply" }).catch(() => null), c.readContract({ address: a, abi: ERC20, functionName: "decimals" }).catch(() => null)]);
+        return s == null || d == null ? null : { chain: name, token_address: a, supply: Math.round(Number(s) / 10 ** Number(d)) };
+      }));
+      const ok = rows.filter(Boolean) as any[]; const total = ok.reduce((x, r) => x + r.supply, 0); if (!total) return null;
+      return { coin, total, chains: ok.map((r) => ({ ...r, share_pct: Number(((r.supply / total) * 100).toFixed(2)) })).sort((a, b) => b.supply - a.supply),
+        note: "Bridged and native versions on L2s are counted at the addresses listed; other chains are not included.", as_of: now() };
+    },
+  },
+  {
+    path: "/pool-info", price: "$0.002", label: "Liquidity pool info",
+    description: "Liquidity pool info: the two tokens, reserves, current price, fee tier and TVL of a Uniswap V2/V3, Aerodrome or similar AMM pool, read on-chain from the pool address. Base, Ethereum, Arbitrum, Optimism, Polygon. $0.002, no API key.",
+    params: { pool: { required: true, example: "0xd0b53D9277642d899DF5C87A3966A349A798F224", pattern: ADDR, message: "pool must be a 0x… pool address" }, chain: chainParam },
+    output_example: { pool: "0xd0b5…F224", kind: "uniswap_v3", fee_pct: 0.05, token0: { symbol: "WETH", reserve: 5210.4 }, token1: { symbol: "USDC", reserve: 9120000 }, price_token0_in_token1: 1699.4 },
+    run: async (q) => {
+      const c = ch(q).client, a = q.pool as Address;
+      const r = (fn: string, abi: any) => c.readContract({ address: a, abi, functionName: fn }).catch(() => null);
+      const [t0, t1, fee, slot0, reserves, stable] = await Promise.all([r("token0", POOL), r("token1", POOL), r("fee", POOL), r("slot0", POOLV3), r("getReserves", POOLV2), r("stable", POOLAERO)]);
+      if (!t0 || !t1) return null;
+      const meta = async (t: Address) => { const [s, d, b] = await Promise.all([c.readContract({ address: t, abi: ERC20, functionName: "symbol" }).catch(() => null), c.readContract({ address: t, abi: ERC20, functionName: "decimals" }).catch(() => 18), c.readContract({ address: t, abi: ERC20B, functionName: "balanceOf", args: [a] }).catch(() => 0n)]); return { address: t, symbol: s, decimals: Number(d), reserve: Number(b) / 10 ** Number(d) }; };
+      const [m0, m1] = await Promise.all([meta(t0 as Address), meta(t1 as Address)]);
+      let price: number | null = null; let kind = "amm";
+      if (slot0) { kind = "uniswap_v3"; const sp = Number((slot0 as any)[0]) / 2 ** 96; price = sp * sp * 10 ** (m0.decimals - m1.decimals); }
+      else if (reserves) { kind = stable === true ? "solidly_stable" : stable === false ? "aerodrome_volatile" : "uniswap_v2"; const [r0, r1] = reserves as any; price = (Number(r1) / 10 ** m1.decimals) / (Number(r0) / 10 ** m0.decimals); }
+      return { chain: (q.chain || "base").toLowerCase(), pool: a, kind, fee_pct: fee == null ? null : Number(fee) / 10_000, token0: m0, token1: m1, price_token0_in_token1: price == null ? null : Number(price.toPrecision(8)),
+        price_token1_in_token0: price ? Number((1 / price).toPrecision(8)) : null, note: "Reserves are the pool's token balances; for V3 pools they are spread across price ranges.", as_of: now() };
+    },
+  },
+  {
+    path: "/gas-history", price: "$0.001", label: "Gas fee history",
+    description: "Gas fee history: base fee and 25th/50th/90th percentile priority fees for each of the last N blocks (up to 100), plus the trend, on Base, Ethereum, Arbitrum, Optimism or Polygon. Time your transaction. $0.001, no API key.",
+    params: { blocks: { default: "20", pattern: /^\d{1,3}$/, message: "blocks must be 1-100" }, chain: chainParam },
+    output_example: { chain: "base", blocks: 20, base_fee_gwei: { latest: 0.0051, min: 0.0049, max: 0.0063, trend: "falling" }, history: [{ block: 39123456, base_fee_gwei: 0.0051, tip_p50_gwei: 0.001 }] },
+    run: async (q) => {
+      const c = ch(q).client; const n = Math.min(100, Math.max(1, Number(q.blocks || 20)));
+      const fh = await c.getFeeHistory({ blockCount: n, rewardPercentiles: [25, 50, 90] });
+      const oldest = Number(fh.oldestBlock); const bf = fh.baseFeePerGas.slice(0, n).map((x: bigint) => Number(x) / 1e9);
+      const half = Math.max(1, Math.floor(bf.length / 2)); const first = bf.slice(0, half).reduce((a: number, b: number) => a + b, 0) / half, second = bf.slice(half).reduce((a: number, b: number) => a + b, 0) / Math.max(1, bf.length - half);
+      return { chain: (q.chain || "base").toLowerCase(), blocks: n, base_fee_gwei: { latest: bf[bf.length - 1], min: Math.min(...bf), max: Math.max(...bf), trend: second > first * 1.05 ? "rising" : second < first * 0.95 ? "falling" : "flat" },
+        history: bf.map((b: number, i: number) => ({ block: oldest + i, base_fee_gwei: b, gas_used_ratio: fh.gasUsedRatio[i], tip_p25_gwei: fh.reward ? Number(fh.reward[i][0]) / 1e9 : null, tip_p50_gwei: fh.reward ? Number(fh.reward[i][1]) / 1e9 : null, tip_p90_gwei: fh.reward ? Number(fh.reward[i][2]) / 1e9 : null })), as_of: now() };
+    },
+  },
+  {
+    path: "/bitcoin-mempool", price: "$0.001", label: "Bitcoin mempool stats",
+    description: "Bitcoin mempool right now: unconfirmed transaction count, virtual size, total fees waiting and how many blocks it would take to clear, with the fee-rate histogram. Is the network congested? $0.001, no API key.",
+    params: {},
+    output_example: { unconfirmed_tx: 82706, vsize_mb: 33.8, total_fee_btc: 0.109, blocks_to_clear: 34, congestion: "high" },
+    run: async () => {
+      const r = await esplora("/mempool"); if (!r || !r.ok) return null;
+      const j: any = await r.json(); const blocks = Math.ceil(j.vsize / 1_000_000);
+      return { unconfirmed_tx: j.count, vsize_mb: Number((j.vsize / 1e6).toFixed(2)), total_fee_btc: j.total_fee / 1e8, blocks_to_clear: blocks, congestion: blocks <= 2 ? "low" : blocks <= 10 ? "moderate" : "high",
+        fee_histogram: (j.fee_histogram ?? []).slice(0, 15).map(([rate, vsize]: number[]) => ({ sat_vb: Number(rate.toFixed(2)), vsize })), source: r.source, as_of: now() };
+    },
+  },
+  {
+    path: "/bitcoin-halving", price: "$0.0005", label: "Bitcoin halving countdown",
+    description: "Bitcoin halving countdown: current block height, the next halving block, blocks remaining, estimated date at the recent block rate, and the block reward before and after. $0.0005, no API key.",
+    params: {},
+    output_example: { height: 978345, next_halving_block: 1050000, blocks_remaining: 71655, estimated_date: "2028-04-…", reward_now_btc: 3.125, reward_after_btc: 1.5625 },
+    run: async () => {
+      const r = await esplora("/blocks/tip/height"); if (!r || !r.ok) return null;
+      const h = Number(await r.text()); const era = Math.floor(h / 210_000); const next = (era + 1) * 210_000; const left = next - h;
+      const reward = 50 / 2 ** era;
+      return { height: h, halvings_so_far: era, next_halving_block: next, blocks_remaining: left, estimated_date: new Date(Date.now() + left * 600_000).toISOString().slice(0, 10),
+        reward_now_btc: reward, reward_after_btc: reward / 2, note: "Date assumes 10-minute blocks; real blocks run a little faster or slower.", source: r.source, as_of: now() };
+    },
+  },
+  {
+    path: "/central-bank-rates", price: "$0.003", label: "Central bank policy rates",
+    description: "Central bank policy rates: the current policy rate of the Fed, ECB, Bank of England, Bank of Japan, PBoC and 30+ more, with the effective date, from the Bank for International Settlements. For macro and FX agents. $0.003, no API key.",
+    params: { countries: { example: "US,XM,GB,JP", pattern: /^[A-Za-z]{2}(,[A-Za-z]{2}){0,39}$/, message: "countries must be 2-letter codes (XM = euro area), comma-separated" } },
+    output_example: { rates: [{ country: "US", central_bank: "US Federal Reserve System", rate_pct: 3.875, as_of: "2026-11-24" }], source: "BIS" },
+    run: async (q) => {
+      const want = (q.countries || "US,XM,GB,JP,CN,CA,AU,CH,IN,BR,KR,MX,ZA,SE,NO,NZ,TR,RU,ID,SA").toUpperCase().replace(/,/g, "+");
+      const r = await fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.${want}?lastNObservations=1&format=csv`, { signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) return null;
+      const rows = parseCsv(await r.text()); const head = rows[0]; const ix = (k: string) => head.indexOf(k);
+      const out = rows.slice(1).filter((x) => x.length > 5).map((x) => ({ country: x[ix("REF_AREA")], central_bank: x[ix("SOURCE_REF")], rate_pct: Number(x[ix("OBS_VALUE")]), as_of: x[ix("TIME_PERIOD")] }))
+        .filter((x) => Number.isFinite(x.rate_pct)).sort((a, b) => a.country.localeCompare(b.country));
+      return out.length ? { rates: out, source: "Bank for International Settlements (BIS), central bank policy rates", as_of: now() } : null;
+    },
+  },
+  {
+    path: "/fx-all", price: "$0.001", label: "All exchange rates",
+    description: "All exchange rates: every ECB reference rate (about 30 currencies) against the base you choose (USD, EUR, GBP…) in one call, for today's date. $0.001, no API key.",
+    params: { base: { default: "USD", example: "USD", pattern: /^[A-Za-z]{3}$/, message: "base must be a 3-letter currency code" } },
+    output_example: { base: "USD", date: "2026-11-30", rates: { EUR: 0.918, GBP: 0.766, JPY: 155.1 } },
+    run: async (q) => {
+      const b = (q.base || "USD").toUpperCase(); const j: any = await cached(`fxall:${b}`, () => getJson(`https://api.frankfurter.dev/v1/latest?base=${b}`)).catch(() => null);
+      return j?.rates ? { base: b, date: j.date, count: Object.keys(j.rates).length, rates: j.rates, source: "European Central Bank reference rates via Frankfurter", as_of: now() } : null;
+    },
+  },
+
 ];
 
 // ─── Helpers for batch 2 ─────────────────────────────────────────────────────
@@ -1678,6 +1813,22 @@ function feelsLike(tC: number, rh: number, windKph: number): number {
 // arXiv asks for no more than one request every 3 seconds.
 let arxivNext = 0;
 async function arxivGate() { const wait = arxivNext - Date.now(); arxivNext = Math.max(Date.now(), arxivNext) + 3100; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
+
+// ─── Helpers for batch 6 ─────────────────────────────────────────────────────
+const POOL = parseAbi(["function token0() view returns (address)", "function token1() view returns (address)", "function fee() view returns (uint24)"]);
+const POOLV3 = parseAbi(["function slot0() view returns (uint160 sqrtPriceX96, int24, uint16, uint16, uint16, uint8, bool)"]);
+const POOLV2 = parseAbi(["function getReserves() view returns (uint112, uint112, uint32)"]);
+const POOLAERO = parseAbi(["function stable() view returns (bool)"]);
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true; else if (ch === ",") { row.push(cur); cur = ""; } else if (ch === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; } else if (ch !== "\r") cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
 
 // A compact disposable-email list (the most common throwaway providers).
 const DISPOSABLE = new Set([
