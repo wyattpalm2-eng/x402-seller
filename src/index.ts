@@ -160,12 +160,12 @@ if (CDP_ENABLED) {
 // Base stays first in every 402, so Base wallets and the Bazaar listing are unchanged.
 const EXTRA_NETWORKS = (IS_MAINNET ? (process.env.EXTRA_NETWORKS ?? "eip155:137,eip155:42161") : "")
   .split(",").map((n) => n.trim()).filter(Boolean) as `${string}:${string}`[];
-// Solana: a receive-only wallet generated for this service (its key is in the gitignored
-// wallet-sol.json on the owner's machine, never on the server). x402's Solana payment transfers
+// Solana (opt-in, off by default since 2026-12-01): set SOLANA_PAY_TO to an owner-controlled Solana
+// address to enable it. x402's Solana payment transfers
 // straight into the receiver's USDC token account and does not create it, so Solana is offered only
 // once that account exists; otherwise every Solana buyer would hit a failed payment.
 const SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" as const;
-const SOLANA_PAY_TO = process.env.SOLANA_PAY_TO?.trim() || "AQDHpu6D3bhwjBuEY8tMwh9PR4w1JAs7XKgck5empEBN";
+const SOLANA_PAY_TO = process.env.SOLANA_PAY_TO?.trim() || "";
 async function solanaUsdcAccountExists(owner: string): Promise<boolean> {
   try {
     const r = await fetch("https://api.mainnet-beta.solana.com", {
@@ -179,7 +179,7 @@ async function solanaUsdcAccountExists(owner: string): Promise<boolean> {
     return false;
   }
 }
-const SOLANA_ENABLED = IS_MAINNET && process.env.SOLANA_DISABLED !== "1" && (await solanaUsdcAccountExists(SOLANA_PAY_TO));
+const SOLANA_ENABLED = IS_MAINNET && !!SOLANA_PAY_TO && (await solanaUsdcAccountExists(SOLANA_PAY_TO));
 const registerNetworks = (srv: x402ResourceServer) => {
   srv.register(NETWORK, new ExactEvmScheme());
   for (const n of EXTRA_NETWORKS) srv.register(n, new ExactEvmScheme());
