@@ -95,8 +95,14 @@ async function poolLiquidity(chain: string, address: string): Promise<{ liq: num
   return { liq, px: Number.isFinite(px) ? px : null };
 }
 
+// One call every ~2.4s across the round, never a burst. This used to fire the whole watchlist at
+// 4 calls/second (60 calls in 15s every 3 minutes) from Render's shared IP, which tripped
+// DexScreener's rate limit for PAID /vet and /verdict calls ("market: data source busy").
+// (Batching was tried and rejected: the multi-token endpoints cap or pick the wrong pool.)
 async function pollOnce(): Promise<void> {
-  for (const k of [...tracked].slice(0, MAX_TRACKED)) {
+  const list = [...tracked].slice(0, MAX_TRACKED);
+  const gap = Math.max(250, Math.floor((POLL_MS * 0.8) / Math.max(1, list.length)));
+  for (const k of list) {
     const [chain, address] = k.split(":");
     try {
       const r = await poolLiquidity(chain, address);
@@ -104,7 +110,7 @@ async function pollOnce(): Promise<void> {
     } catch {
       /* skip this token this round */
     }
-    await sleep(250); // gentle on DexScreener
+    await sleep(gap);
   }
 }
 
