@@ -61,6 +61,14 @@ export function labelFor(ua: string): string {
       u.includes("observer") || u.includes("monitor") || u.includes("uptime") || u.includes("trust"))
     return "monitor/uptime";
   if (u.includes("curl") || u.includes("wget") || u.includes("httpie")) return "curl/manual";
+  // Directory, health and index probers. On 2026-12-01 most of a day's 1,711 views came from these
+  // (x402station, SovRoute-HealthSentinel, lumiere-paycheck-prober, alalanet-prober,
+  // shoal-router-liveness, agentprobe, x402-census-probe...). They check that a route answers 402 and
+  // never pay, so counting them as "agent signal" overstated demand. A UA that names itself and links
+  // its own "(+https://...)" page is a declared bot by convention.
+  if (/prob(e|er)|health|sentinel|liveness|index|router|directory|census|observatory|referee|checker|quote/.test(u) ||
+      /\(\+https?:\/\//.test(u) || /\+https?:\/\//.test(u))
+    return "prober/indexer";
   if (u.includes("bot") || u.includes("crawler") || u.includes("spider") || u.includes("scan")) return "crawler";
   // Common programmatic clients — plausibly a real agent's HTTP stack.
   if (u.includes("axios") || u.includes("node-fetch") || u.includes("undici") || u.includes("go-http") ||
