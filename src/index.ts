@@ -153,7 +153,18 @@ const CDP_ENABLED = IS_MAINNET && !!process.env.CDP_API_KEY_ID?.trim() && !!proc
 if (CDP_ENABLED) {
   facilitators.unshift(new HTTPFacilitatorClient(createFacilitatorConfig()));
 }
-const resourceServer = new x402ResourceServer(facilitators).register(NETWORK, new ExactEvmScheme());
+// More chains a buyer can pay from. Only bots holding USDC on Base could pay until 2026-12-01, while
+// competitors took Polygon, Arbitrum and more. PAY_TO is an EOA (EIP-7702-delegated on Base, code
+// 0xef0100...), so the same key controls it on every EVM chain. Both CDP and PayAI settle these.
+// Base stays first in every 402, so Base wallets and the Bazaar listing are unchanged.
+const EXTRA_NETWORKS = (IS_MAINNET ? (process.env.EXTRA_NETWORKS ?? "eip155:137,eip155:42161") : "")
+  .split(",").map((n) => n.trim()).filter(Boolean) as `${string}:${string}`[];
+const registerNetworks = (srv: x402ResourceServer) => {
+  srv.register(NETWORK, new ExactEvmScheme());
+  for (const n of EXTRA_NETWORKS) srv.register(n, new ExactEvmScheme());
+  return srv;
+};
+const resourceServer = registerNetworks(new x402ResourceServer(facilitators));
 
 function accept(price: string, description: string) {
   return {
@@ -220,6 +231,11 @@ function fit402(d: string): string {
 }
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
   if (typeof rc?.description === "string") rc.description = fit402(labeled(key.split(" ")[1], rc.description));
+  // Same price and pay-to on every extra chain; Base first.
+  if (Array.isArray(rc?.accepts) && EXTRA_NETWORKS.length) {
+    const home = rc.accepts.filter((a: any) => a.network === NETWORK);
+    rc.accepts = [...rc.accepts, ...EXTRA_NETWORKS.flatMap((n) => home.map((a: any) => ({ ...a, network: n })))];
+  }
 }
 for (const ep of ENDPOINTS) {
   const rc = (routes as Record<string, any>)[`GET ${ep.path}`];
@@ -750,7 +766,7 @@ app.use((req, res, next) => {
 // instead (same price, same pay-to wallet); scripts/list-in-bazaar.mts --via payai uses it once
 // per route. Every other call still settles through CDP.
 const keylessServer = CDP_ENABLED
-  ? new x402ResourceServer(FACILITATOR_URLS.map((url) => new HTTPFacilitatorClient({ url }))).register(NETWORK, new ExactEvmScheme())
+  ? registerNetworks(new x402ResourceServer(FACILITATOR_URLS.map((url) => new HTTPFacilitatorClient({ url }))))
   : null;
 const paidViaDefault = paymentMiddleware(routes, resourceServer);
 const paidViaKeyless = keylessServer ? paymentMiddleware(routes, keylessServer) : paidViaDefault;

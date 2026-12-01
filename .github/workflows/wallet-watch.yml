@@ -1,5 +1,5 @@
 name: wallet-watch
-# Watches the x402-seller wallet on Base for incoming USDC, every 15 minutes.
+# Watches the x402-seller wallet on Base, Polygon and Arbitrum for incoming USDC, every 15 minutes.
 # For each new payment it (1) appends a row to data/settled_sales.jsonl, which the
 # public /sales page serves after the redeploy this commit triggers, and (2) opens a
 # GitHub issue so Wyatt gets an email. Also warms /health each run.
@@ -33,18 +33,24 @@ jobs:
           import json, os, time, urllib.request
 
           PAY_TO = "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df"
-          USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
           TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-          RPCS = ["https://base-rpc.publicnode.com", "https://mainnet.base.org"]
           LEDGER = "data/settled_sales.jsonl"
-          # 24h at Base's 0.2s blocks (18,000/h). GitHub runs this "*/15" schedule only every ~8-9 hours
-          # in practice, so a 6h window missed a sale on 2026-11-25. Known txs are skipped, so overlap is free.
-          WINDOW = 432000
-          STEP = 45000  # public RPCs cap eth_getLogs at 50k blocks per call
+          # 24h per chain. GitHub runs this "*/15" schedule only every ~8-9 hours in practice, so a 6h
+          # window missed a sale on 2026-11-25. Known txs are skipped, so overlap is free.
+          # Polygon and Arbitrum were added 2026-12-01 when the paywall started accepting them.
+          CHAINS = [
+              {"name": "base", "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "window": 432000,
+               "rpcs": ["https://base-rpc.publicnode.com", "https://mainnet.base.org"], "explorer": "https://basescan.org/tx/"},
+              {"name": "polygon", "usdc": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "window": 43200, "step": 9000,
+               "rpcs": ["https://polygon-bor-rpc.publicnode.com"], "explorer": "https://polygonscan.com/tx/"},
+              {"name": "arbitrum", "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "window": 345600,
+               "rpcs": ["https://arbitrum-one-rpc.publicnode.com", "https://arb1.arbitrum.io/rpc"], "explorer": "https://arbiscan.io/tx/"},
+          ]
+          STEP = 45000  # public RPCs cap eth_getLogs at 50k blocks per call (Polygon's at 10k: per-chain "step")
           # No saved cursor on purpose: committing one every 15 minutes would redeploy Render every
           # 15 minutes. The job commits only when there is a real new payment.
 
-          def rpc(method, params):
+          def rpc(method, params, RPCS):
               last = None
               for url in RPCS:
                   for _ in range(3):
@@ -57,9 +63,6 @@ jobs:
                       except Exception as e:
                           last = e; time.sleep(2)
               raise RuntimeError(f"{method} failed on every RPC: {last}")
-
-          head = int(rpc("eth_blockNumber", []), 16) - 6  # a few blocks back: the RPCs lag each other
-          start = head - WINDOW
 
           # Our own Bazaar-listing test wallets: their payments are not sales (data/self_tests.json).
           try:
@@ -76,30 +79,41 @@ jobs:
 
           topic_to = "0x" + "0" * 24 + PAY_TO[2:].lower()
           new = []
-          b = start
-          while b <= head:
-              e = min(b + STEP - 1, head)
-              logs = rpc("eth_getLogs", [{"address": USDC, "fromBlock": hex(b), "toBlock": hex(e), "topics": [TRANSFER, None, topic_to]}])
-              for l in logs:
-                  tx = l["transactionHash"]
-                  if tx.lower() in known: continue
-                  if ("0x" + l["topics"][1][-40:]).lower() in SELF: continue
-                  blk = int(l["blockNumber"], 16)
-                  ts = int(rpc("eth_getBlockByNumber", [hex(blk), False])["timestamp"], 16)
-                  new.append({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)), "tx": tx, "block": blk,
-                              "payer": "0x" + l["topics"][1][-40:], "usdc": int(l["data"], 16) / 1e6})
-                  known.add(tx.lower())
-              b = e + 1
+          spans = []
+          for c in CHAINS:
+              try:
+                  head = int(rpc("eth_blockNumber", [], c["rpcs"]), 16) - 6  # a few blocks back: the RPCs lag each other
+                  start = head - c["window"]
+                  b = start
+                  while b <= head:
+                      e = min(b + c.get("step", STEP) - 1, head)
+                      logs = rpc("eth_getLogs", [{"address": c["usdc"], "fromBlock": hex(b), "toBlock": hex(e), "topics": [TRANSFER, None, topic_to]}], c["rpcs"])
+                      for l in logs:
+                          tx = l["transactionHash"]
+                          if tx.lower() in known: continue
+                          if ("0x" + l["topics"][1][-40:]).lower() in SELF: continue
+                          blk = int(l["blockNumber"], 16)
+                          ts = int(rpc("eth_getBlockByNumber", [hex(blk), False], c["rpcs"])["timestamp"], 16)
+                          row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)), "tx": tx, "block": blk,
+                                 "payer": "0x" + l["topics"][1][-40:], "usdc": int(l["data"], 16) / 1e6}
+                          if c["name"] != "base": row["chain"] = c["name"]
+                          row["_explorer"] = c["explorer"]
+                          new.append(row)
+                          known.add(tx.lower())
+                      b = e + 1
+                  spans.append(f'{c["name"]} {start}..{head}')
+              except Exception as ex:  # one chain's RPC being down must not hide another chain's sale
+                  spans.append(f'{c["name"]} FAILED: {ex}')
 
           if new:
               with open(LEDGER, "a") as f:
-                  for r in sorted(new, key=lambda r: r["block"]):
-                      f.write(json.dumps(r) + "\n")
-          print(f"scanned blocks {start}..{head}: {len(new)} new payment(s)")
+                  for r in sorted(new, key=lambda r: r["at"]):
+                      f.write(json.dumps({k: v for k, v in r.items() if k != "_explorer"}) + "\n")
+          print(f"scanned {'; '.join(spans)}: {len(new)} new payment(s)")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"count={len(new)}\n")
-              out.write("summary=" + "; ".join(f"${r['usdc']:.2f} from {r['payer'][:8]}… ({r['at']})" for r in new)[:900] + "\n")
-              out.write("txs=" + " ".join(r["tx"] for r in new)[:2000] + "\n")
+              out.write("summary=" + "; ".join(f"${r['usdc']:.2f} from {r['payer'][:8]}… on {r.get('chain', 'base')} ({r['at']})" for r in new)[:900] + "\n")
+              out.write("txs=" + " ".join(r["_explorer"] + r["tx"] for r in new)[:2000] + "\n")
           PY
       - name: Commit the ledger
         run: |
@@ -120,7 +134,7 @@ jobs:
 
           Transactions:"
           for t in $TXS; do body="$body
-          - https://basescan.org/tx/$t"; done
+          - $t"; done
           body="$body
 
           Added to the public ledger at https://x402-seller-m8nx.onrender.com/sales after the next deploy. Which route was bought: see by_route on that page."
