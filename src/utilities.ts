@@ -4,7 +4,7 @@
  *   GET /gas-price?chain=base                       $0.001  gas now + what a transfer / swap costs in USD
  *   GET /tx-status?chain=base&hash=0x…              $0.001  did my transaction land? status, confirmations, fee
  *   GET /token-info?chain=base&address=0x…          $0.001  name, symbol, decimals, total supply
- *   GET /url-to-markdown?url=https://…              $0.002  any web page as clean markdown (Reader View)
+ *   GET /url-to-markdown?url=https://…              $0.001  any web page as clean markdown (Reader View)
  *
  * Why these (2026-12-01, data/demand_gaps.json): the sellers with real REPEAT buyers outside the
  * self-dealing giants sell small utilities a bot calls over and over: a $0.001 gas / block feed had

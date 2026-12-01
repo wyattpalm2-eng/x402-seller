@@ -1186,6 +1186,377 @@ export const TOOLS: Tool[] = [
     },
   },
 
+  // ─── Batch 5 (2026-12-01): proven Bazaar sellers rebuilt on free sources, priced under them ───
+  {
+    path: "/weather-now", price: "$0.0015", label: "Current weather",
+    description: "Current weather for any city or coordinates: temperature, feels-like, humidity, wind, cloud cover, precipitation and conditions, plus the next 6 hours, from MET Norway (the Norwegian Meteorological Institute, global coverage). $0.0015, no API key.",
+    params: { city: { example: "Austin, TX", pattern: /^[\p{L}\p{N} ,.'-]{2,80}$/u, message: "city must be a place name" }, lat: { pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" } },
+    output_example: { place: "Austin, Texas, United States", temperature_c: 18.2, temperature_f: 64.8, condition: "partlycloudy_day", humidity_pct: 61, wind_kph: 14, next_6h: { precipitation_mm: 0, condition: "fair_day" } },
+    run: async (q) => {
+      const loc = await placeFor(q); if (!loc) return null;
+      const w = await metno(loc.lat, loc.lon); const t0 = w?.properties?.timeseries?.[0]; if (!t0) return null;
+      const d = t0.data.instant.details, n1 = t0.data.next_1_hours, n6 = t0.data.next_6_hours;
+      const feels = feelsLike(d.air_temperature, d.relative_humidity, d.wind_speed * 3.6);
+      return { place: loc.name, lat: loc.lat, lon: loc.lon, time: t0.time, temperature_c: d.air_temperature, temperature_f: Number((d.air_temperature * 9 / 5 + 32).toFixed(1)), feels_like_c: feels,
+        humidity_pct: d.relative_humidity, wind_kph: Number((d.wind_speed * 3.6).toFixed(1)), wind_direction_deg: d.wind_from_direction, cloud_cover_pct: d.cloud_area_fraction, pressure_hpa: d.air_pressure_at_sea_level,
+        condition: n1?.summary?.symbol_code ?? null, precipitation_next_hour_mm: n1?.details?.precipitation_amount ?? null,
+        next_6h: n6 ? { condition: n6.summary?.symbol_code ?? null, precipitation_mm: n6.details?.precipitation_amount ?? null, min_c: n6.details?.air_temperature_min ?? null, max_c: n6.details?.air_temperature_max ?? null } : null,
+        source: "MET Norway (CC BY 4.0)", geocoding: loc.source, as_of: now() };
+    },
+  },
+  {
+    path: "/weather-forecast", price: "$0.0015", label: "Weather forecast",
+    description: "Weather forecast for up to 7 days for any city or coordinates: daily high and low, total precipitation, wind and the day's conditions, from MET Norway (global coverage). $0.0015, no API key.",
+    params: { city: { example: "London", pattern: /^[\p{L}\p{N} ,.'-]{2,80}$/u, message: "city must be a place name" }, lat: { pattern: /^-?\d{1,2}(\.\d+)?$/ }, lon: { pattern: /^-?\d{1,3}(\.\d+)?$/ }, days: { default: "3", pattern: /^[1-7]$/, message: "days must be 1-7" } },
+    output_example: { place: "London, Greater London, England, United Kingdom", days: [{ date: "2026-12-02", high_c: 9.1, low_c: 4.2, precipitation_mm: 3.4, max_wind_kph: 28, condition: "rain" }] },
+    run: async (q) => {
+      const loc = await placeFor(q); if (!loc) return null;
+      const w = await metno(loc.lat, loc.lon); const ts = w?.properties?.timeseries; if (!ts?.length) return null;
+      const byDay = new Map<string, any[]>();
+      for (const t of ts) { const k = t.time.slice(0, 10); (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(t); }
+      const days = [...byDay.entries()].slice(0, Number(q.days || 3)).map(([date, rows]) => {
+        const temps = rows.map((r: any) => r.data.instant.details.air_temperature);
+        const precip = rows.reduce((s: number, r: any) => s + (r.data.next_1_hours?.details?.precipitation_amount ?? (r.data.next_6_hours && r.time.slice(11, 13) % 6 === 0 ? r.data.next_6_hours.details?.precipitation_amount ?? 0 : 0)), 0);
+        const noon = rows.find((r: any) => r.time.slice(11, 13) === "12") ?? rows[Math.floor(rows.length / 2)];
+        return { date, high_c: Math.max(...temps), low_c: Math.min(...temps), precipitation_mm: Number(precip.toFixed(1)), max_wind_kph: Number((Math.max(...rows.map((r: any) => r.data.instant.details.wind_speed)) * 3.6).toFixed(1)),
+          condition: noon?.data?.next_6_hours?.summary?.symbol_code ?? noon?.data?.next_1_hours?.summary?.symbol_code ?? null };
+      });
+      return { place: loc.name, lat: loc.lat, lon: loc.lon, days, source: "MET Norway (CC BY 4.0)", geocoding: loc.source, as_of: now() };
+    },
+  },
+  {
+    path: "/geocode", price: "$0.001", label: "Geocode an address",
+    description: "Geocode: turn an address, city or landmark into latitude/longitude with the full place name and type, from OpenStreetMap (Nominatim). $0.001, no API key.",
+    params: { q: { required: true, example: "1600 Pennsylvania Ave, Washington DC", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" } },
+    output_example: { query: "1600 Pennsylvania Ave…", results: [{ name: "White House, 1600, Pennsylvania Avenue Northwest…", lat: 38.8977, lon: -77.0366, type: "attraction" }] },
+    run: async (q) => {
+      const j: any = await nominatim(`search?q=${encodeURIComponent(q.q)}&format=jsonv2&limit=3&addressdetails=0`);
+      if (!Array.isArray(j) || !j.length) return null;
+      return { query: q.q, results: j.map((r: any) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), type: r.type, category: r.category, importance: r.importance })), attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
+    },
+  },
+  {
+    path: "/reverse-geocode", price: "$0.001", label: "Reverse geocode",
+    description: "Reverse geocode: the street address, city, region, postcode and country for any latitude/longitude, from OpenStreetMap (Nominatim). $0.001, no API key.",
+    params: { lat: { required: true, example: "48.8584", pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { required: true, example: "2.2945", pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" } },
+    output_example: { name: "Tour Eiffel, 5, Avenue Anatole France…", city: "Paris", country: "France", country_code: "fr", postcode: "75007" },
+    run: async (q) => {
+      const j: any = await nominatim(`reverse?lat=${q.lat}&lon=${q.lon}&format=jsonv2&addressdetails=1`);
+      if (!j || j.error) return null;
+      const a = j.address ?? {};
+      return { lat: Number(q.lat), lon: Number(q.lon), name: j.display_name, road: a.road ?? null, house_number: a.house_number ?? null, city: a.city ?? a.town ?? a.village ?? null,
+        region: a.state ?? null, postcode: a.postcode ?? null, country: a.country ?? null, country_code: a.country_code ?? null, attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
+    },
+  },
+  {
+    path: "/crypto-price", price: "$0.0008", label: "Crypto price (cheapest)",
+    description: "Crypto price: live USD spot price for any coin on Coinbase (BTC, ETH, SOL and hundreds more). The cheapest crypto price call on x402. $0.0008, no API key.",
+    params: { symbol: { required: true, example: "ETH", pattern: /^[A-Za-z0-9]{2,12}$/, message: "symbol must be a ticker like ETH" } },
+    output_example: { symbol: "ETH", price_usd: 1699.41, source: "coinbase" },
+    run: async (q) => { const p = await cryptoPriceUsd(q.symbol.toUpperCase()); return p == null || !Number.isFinite(p) ? null : { symbol: q.symbol.toUpperCase(), price_usd: p, source: "coinbase", as_of: now() }; },
+  },
+  {
+    path: "/btc-price", price: "$0.0008", label: "BTC price (median of 3 exchanges)",
+    description: "Bitcoin price oracle: BTC/USD as the median of Coinbase, Kraken and Bitstamp live tickers, with each exchange's price and the spread between them. Harder to skew than a single feed. $0.0008, no API key.",
+    params: {},
+    output_example: { price_usd: 60525.46, sources: { coinbase: 60525.46, kraken: 60530.3, bitstamp: 60513.45 }, spread_pct: 0.03 },
+    run: async () => {
+      const [cb, kr, bs] = await Promise.all([
+        getJson("https://api.exchange.coinbase.com/products/BTC-USD/ticker").then((j: any) => Number(j.price)).catch(() => null),
+        getJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSD").then((j: any) => Number(Object.values<any>(j.result)[0].c[0])).catch(() => null),
+        getJson("https://www.bitstamp.net/api/v2/ticker/btcusd/").then((j: any) => Number(j.last)).catch(() => null),
+      ]);
+      const xs = [cb, kr, bs].filter((x): x is number => x != null && Number.isFinite(x)).sort((a, b) => a - b);
+      if (!xs.length) return null;
+      const med = xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2;
+      return { price_usd: med, sources: { coinbase: cb, kraken: kr, bitstamp: bs }, used: xs.length, spread_pct: Number((((xs[xs.length - 1] - xs[0]) / med) * 100).toFixed(3)), as_of: now() };
+    },
+  },
+  {
+    path: "/orderbook-top", price: "$0.001", label: "Best bid and ask",
+    description: "Best bid and ask: top-of-book bid, ask, spread and last trade for any Coinbase pair (BTC-USD, ETH-USD, SOL-USD…). For trading bots sizing an order. $0.001, no API key.",
+    params: { pair: { required: true, example: "BTC-USD", pattern: /^[A-Za-z0-9]{2,10}-[A-Za-z]{3,5}$/, message: "pair must look like BTC-USD" } },
+    output_example: { pair: "BTC-USD", bid: 60525.46, ask: 60525.47, spread: 0.01, spread_bps: 0, last: 60525.46 },
+    run: async (q) => {
+      const p = q.pair.toUpperCase(); const j: any = await getJson(`https://api.exchange.coinbase.com/products/${p}/ticker`).catch(() => null);
+      if (!j?.bid) return null;
+      const bid = Number(j.bid), ask = Number(j.ask), mid = (bid + ask) / 2;
+      return { pair: p, bid, ask, spread: Number((ask - bid).toFixed(8)), spread_bps: Number((((ask - bid) / mid) * 10_000).toFixed(2)), last: Number(j.price), volume_24h: Number(j.volume), time: j.time, source: "Coinbase Exchange", as_of: now() };
+    },
+  },
+  {
+    path: "/candles", price: "$0.001", label: "OHLCV price candles",
+    description: "OHLCV candles: open, high, low, close and volume for any Coinbase pair at 1m, 5m, 15m, 1h, 6h or 1d, up to 300 candles, newest first. For charting and backtesting bots. $0.001, no API key.",
+    params: { pair: { required: true, example: "ETH-USD", pattern: /^[A-Za-z0-9]{2,10}-[A-Za-z]{3,5}$/, message: "pair must look like ETH-USD" }, interval: { default: "1h", enum: ["1m", "5m", "15m", "1h", "6h", "1d"] }, limit: { default: "24", pattern: /^\d{1,3}$/, message: "limit must be 1-300" } },
+    output_example: { pair: "ETH-USD", interval: "1h", candles: [{ time: "2026-12-01T15:00:00Z", open: 1699, high: 1712, low: 1695, close: 1708, volume: 3120.5 }] },
+    run: async (q) => {
+      const g: Record<string, number> = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "6h": 21600, "1d": 86400 };
+      const p = q.pair.toUpperCase(); const j: any = await getJson(`https://api.exchange.coinbase.com/products/${p}/candles?granularity=${g[q.interval || "1h"]}`).catch(() => null);
+      if (!Array.isArray(j) || !j.length) return null;
+      return { pair: p, interval: q.interval || "1h", count: Math.min(j.length, Number(q.limit || 24)), candles: j.slice(0, Math.min(300, Number(q.limit || 24))).map((c: number[]) => ({ time: new Date(c[0] * 1000).toISOString(), low: c[1], high: c[2], open: c[3], close: c[4], volume: c[5] })), source: "Coinbase Exchange", as_of: now() };
+    },
+  },
+  {
+    path: "/hyperliquid-prices", price: "$0.002", label: "Hyperliquid perp prices",
+    description: "Hyperliquid perpetuals: mark price, 24h change, funding rate (hourly and annualized), open interest and 24h volume for the coins you name, or the top 20 by volume. $0.002, no API key.",
+    params: { coins: { example: "BTC,ETH,SOL", pattern: /^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,29}$/, message: "coins must be tickers, comma-separated" } },
+    output_example: { markets: [{ coin: "BTC", mark: 60520, change_24h_pct: 1.6, funding_hourly: 0.0000125, funding_annual_pct: 10.95, open_interest_usd: 2.5e9, volume_24h_usd: 4.1e9 }] },
+    run: async (q) => {
+      const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "metaAndAssetCtxs" }), signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) return null;
+      const [meta, ctxs]: any = await r.json();
+      let rows = meta.universe.map((u: any, i: number) => { const c = ctxs[i]; const mark = Number(c.markPx), prev = Number(c.prevDayPx);
+        return { coin: u.name, mark, change_24h_pct: prev ? Number((((mark - prev) / prev) * 100).toFixed(2)) : null, funding_hourly: Number(c.funding), funding_annual_pct: Number((Number(c.funding) * 24 * 365 * 100).toFixed(2)),
+          open_interest_usd: Math.round(Number(c.openInterest) * mark), volume_24h_usd: Math.round(Number(c.dayNtlVlm)) }; });
+      if (q.coins) { const want = new Set(q.coins.toUpperCase().split(",")); rows = rows.filter((x: any) => want.has(x.coin.toUpperCase())); }
+      else rows = rows.sort((a: any, b: any) => b.volume_24h_usd - a.volume_24h_usd).slice(0, 20);
+      return rows.length ? { markets: rows, source: "Hyperliquid", as_of: now() } : null;
+    },
+  },
+  {
+    path: "/kimchi-premium", price: "$0.001", label: "Kimchi premium",
+    description: "Kimchi premium: how much more a coin costs on Korea's Upbit (in KRW) than on Coinbase (in USD), as a percentage at the live USD/KRW rate. A classic arbitrage and retail-heat signal. BTC, ETH, SOL, XRP and more. $0.001, no API key.",
+    params: { symbol: { default: "BTC", example: "BTC", pattern: /^[A-Za-z0-9]{2,10}$/, message: "symbol must be a ticker" } },
+    output_example: { symbol: "BTC", upbit_krw: 88500000, coinbase_usd: 60525, usd_krw: 1450.2, premium_pct: 0.83 },
+    run: async (q) => {
+      const s = (q.symbol || "BTC").toUpperCase();
+      const [up, usd, fx]: any = await Promise.all([getJson(`https://api.upbit.com/v1/ticker?markets=KRW-${s}`).catch(() => null), cryptoPriceUsd(s), getJson("https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW").catch(() => null)]);
+      const krw = Number(up?.[0]?.trade_price), rate = Number(fx?.rates?.KRW);
+      if (!krw || !usd || !rate) return null;
+      return { symbol: s, upbit_krw: krw, coinbase_usd: usd, usd_krw: rate, upbit_in_usd: Number((krw / rate).toFixed(4)), premium_pct: Number((((krw / rate) / usd - 1) * 100).toFixed(3)),
+        note: "USD/KRW is the ECB reference rate (daily), so intraday FX moves are not reflected.", as_of: now() };
+    },
+  },
+  {
+    path: "/brl-rates", price: "$0.001", label: "Brazil official exchange rates (PTAX)",
+    description: "Brazil's official exchange rates: the Central Bank of Brazil's PTAX buy and sell rate for USD/BRL and EUR/BRL, for today or the latest business day. $0.001, no API key.",
+    params: {},
+    output_example: { date: "2026-11-30", usd_brl: { buy: 5.31, sell: 5.32 }, eur_brl: { buy: 5.79, sell: 5.80 }, source: "Banco Central do Brasil (PTAX)" },
+    run: async () => {
+      for (let back = 0; back < 7; back++) {
+        const d = new Date(Date.now() - back * 86_400_000); const md = `${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}-${d.getUTCFullYear()}`;
+        const base = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata";
+        const [u, e]: any = await Promise.all([getJson(`${base}/CotacaoDolarDia(dataCotacao=@d)?@d='${md}'&$format=json`).catch(() => null), getJson(`${base}/CotacaoMoedaDia(moeda=@m,dataCotacao=@d)?@m='EUR'&@d='${md}'&$format=json`).catch(() => null)]);
+        const ur = u?.value?.[u.value.length - 1]; const er = e?.value?.[e.value.length - 1];
+        if (ur) return { date: d.toISOString().slice(0, 10), usd_brl: { buy: ur.cotacaoCompra, sell: ur.cotacaoVenda }, eur_brl: er ? { buy: er.cotacaoCompra, sell: er.cotacaoVenda } : null, quoted_at: ur.dataHoraCotacao, source: "Banco Central do Brasil (PTAX)", as_of: now() };
+      }
+      return null;
+    },
+  },
+  {
+    path: "/gas-compare", price: "$0.002", label: "Gas price across chains",
+    description: "Gas price across chains: current gas on Base, Ethereum, Arbitrum, Optimism and Polygon side by side, with what a token swap costs in USD on each, cheapest first. Pick the chain to transact on. $0.002, no API key.",
+    params: {},
+    output_example: { cheapest: "optimism", chains: [{ chain: "optimism", gas_gwei: 0.001, swap_usd: 0.0003 }, { chain: "ethereum", gas_gwei: 0.29, swap_usd: 0.11 }] },
+    run: async () => {
+      const [eth, pol] = await Promise.all([cryptoPriceUsd("ETH"), cryptoPriceUsd("POL")]);
+      const rows = await Promise.all(CHAIN_NAMES.map(async (name) => {
+        const gp = await CHAINS[name].client.getGasPrice().catch(() => null); if (gp == null) return null;
+        const px = name === "polygon" ? pol : eth;
+        return { chain: name, gas_gwei: Number(gp) / 1e9, transfer_usd: px == null ? null : Number(((21_000 * Number(gp)) / 1e18 * px).toFixed(6)), swap_usd: px == null ? null : Number(((180_000 * Number(gp)) / 1e18 * px).toFixed(6)) };
+      }));
+      const ok = rows.filter(Boolean).sort((a: any, b: any) => (a.swap_usd ?? 1e9) - (b.swap_usd ?? 1e9)) as any[];
+      return ok.length ? { cheapest: ok[0].chain, chains: ok, note: "L2 costs exclude the L1 data fee.", as_of: now() } : null;
+    },
+  },
+  {
+    path: "/utc-time", price: "$0.0005", label: "Trusted UTC time",
+    description: "Trusted UTC time: the current time from this server plus the latest Base and Ethereum block timestamps as independent on-chain witnesses, and the skew between them. For agents that need a time they can cite. $0.0005, no API key.",
+    params: {},
+    output_example: { utc: "2026-12-01T15:20:00.123Z", unix: 1796138400, base_block: { number: 39123456, timestamp: "2026-12-01T15:19:59Z" }, skew_seconds: 1 },
+    run: async () => {
+      const [b, e] = await Promise.all([CHAINS.base.client.getBlock({ blockTag: "latest" }).catch(() => null), CHAINS.eth.client.getBlock({ blockTag: "latest" }).catch(() => null)]);
+      const t = Date.now();
+      return { utc: new Date(t).toISOString(), unix: Math.floor(t / 1000), unix_ms: t,
+        base_block: b ? { number: Number(b.number), timestamp: new Date(Number(b.timestamp) * 1000).toISOString() } : null,
+        ethereum_block: e ? { number: Number(e.number), timestamp: new Date(Number(e.timestamp) * 1000).toISOString() } : null,
+        skew_seconds: b ? Math.round(t / 1000 - Number(b.timestamp)) : null };
+    },
+  },
+  {
+    path: "/ping", price: "$0.0005", label: "x402 payment test",
+    description: "x402 payment test (ping): the cheapest real paid call, to check that your agent's wallet, signing and facilitator can complete an x402 payment end to end before you spend more. Returns a timestamped receipt. $0.0005 USDC on Base, Polygon or Arbitrum.",
+    params: {},
+    output_example: { ok: true, paid: true, message: "Your x402 payment went through.", time: "2026-12-01T15:20:00Z" },
+    run: async () => ({ ok: true, paid: true, message: "Your x402 payment went through. The payment-response header carries the settlement transaction.", time: now() }),
+  },
+  {
+    path: "/airport-delays", price: "$0.002", label: "US airport delays",
+    description: "US airport delays and closures right now from the FAA: ground stops, ground delays, arrival and departure delays and closures, with the reason and average delay, airport by airport. $0.002, no API key.",
+    params: {},
+    output_example: { updated: "Tue Dec 1 15:17:48 2026 GMT", count: 3, delays: [{ type: "Ground Delay", airport: "SFO", reason: "low ceilings", avg_delay: "45 minutes" }] },
+    run: async () => {
+      const r = await fetch("https://nasstatus.faa.gov/api/airport-status-information", { signal: AbortSignal.timeout(10_000) }); if (!r.ok) return null;
+      const { document } = parseHTML(`<root>${await r.text()}</root>`);
+      const out: any[] = [];
+      for (const dt of (document as any).querySelectorAll("Delay_type")) {
+        const type = dt.querySelector("Name")?.textContent?.trim() ?? null;
+        for (const p of dt.querySelectorAll("Program, Ground_Delay, Ground_Stop, Delay, Airport")) {
+          const g = (k: string) => p.querySelector(k)?.textContent?.trim() || null;
+          const airport = g("ARPT") ?? g("Arpt"); if (!airport) continue;
+          out.push({ type, airport, reason: g("Reason"), avg_delay: g("Avg"), max_delay: g("Max"), until: g("End_Time") ?? g("Reopen"), trend: g("Trend"), direction: g("Arrival_Departure Type") });
+        }
+      }
+      return { updated: (document as any).querySelector("Update_Time")?.textContent?.trim() ?? null, count: out.length, delays: out, note: out.length ? null : "No FAA-reported delays or closures right now.", source: "FAA NAS Status", as_of: now() };
+    },
+  },
+  {
+    path: "/package-vulns", price: "$0.002", label: "Package vulnerability check",
+    description: "Package vulnerability check: known security advisories (CVE/GHSA) for a package version on npm, PyPI, Go, crates.io, Maven, NuGet, RubyGems or Packagist, with severity, summary and fixed versions, from OSV.dev. For coding agents before adding a dependency. $0.002, no API key.",
+    params: { ecosystem: { required: true, example: "npm", enum: ["npm", "PyPI", "Go", "crates.io", "Maven", "NuGet", "RubyGems", "Packagist"] }, name: { required: true, example: "lodash", pattern: /^[@\w.\/:-]{1,200}$/, message: "name must be a package name" }, version: { example: "4.17.15", pattern: /^[\w.+-]{1,64}$/, message: "version must be a version string" } },
+    output_example: { package: "lodash@4.17.15", vulnerable: true, count: 3, vulns: [{ id: "GHSA-29mw-wpgm-hmr9", summary: "ReDoS in lodash", severity: "MODERATE", fixed: ["4.17.21"] }] },
+    run: async (q) => {
+      const eco = ["npm", "PyPI", "Go", "crates.io", "Maven", "NuGet", "RubyGems", "Packagist"].find((e) => e.toLowerCase() === q.ecosystem.toLowerCase())!;
+      const r = await fetch("https://api.osv.dev/v1/query", { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ package: { name: q.name, ecosystem: eco }, ...(q.version ? { version: q.version } : {}) }) });
+      if (!r.ok) return null;
+      const j: any = await r.json(); const vs = j.vulns ?? [];
+      return { package: `${q.name}${q.version ? "@" + q.version : ""}`, ecosystem: eco, vulnerable: vs.length > 0, count: vs.length,
+        vulns: vs.slice(0, 50).map((v: any) => ({ id: v.id, aliases: v.aliases ?? [], summary: v.summary ?? null, severity: v.database_specific?.severity ?? null, published: v.published ?? null,
+          fixed: (v.affected ?? []).flatMap((a: any) => (a.ranges ?? []).flatMap((rg: any) => (rg.events ?? []).filter((e: any) => e.fixed).map((e: any) => e.fixed))).slice(0, 5) })),
+        note: q.version ? null : "No version given: every advisory ever filed for the package is listed.", source: "OSV.dev", as_of: now() };
+    },
+  },
+  {
+    path: "/federal-register", price: "$0.002", label: "Federal Register search",
+    description: "Federal Register search: US federal rules, proposed rules and notices matching your terms, newest first, with agency, type, dates, comment deadline and links. For policy, compliance and research agents. $0.002, no API key.",
+    params: { q: { required: true, example: "stablecoin", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" }, type: { enum: ["RULE", "PRORULE", "NOTICE", "PRESDOCU"], description: "RULE, PRORULE (proposed), NOTICE or PRESDOCU" } },
+    output_example: { query: "stablecoin", total: 173, documents: [{ title: "…", type: "Proposed Rule", agencies: ["Treasury Department"], publication_date: "2026-11-20", comments_close_on: "2027-01-20", url: "https://www.federalregister.gov/…" }] },
+    run: async (q) => {
+      const u = `https://www.federalregister.gov/api/v1/documents.json?per_page=20&order=newest&conditions%5Bterm%5D=${encodeURIComponent(q.q)}${q.type ? `&conditions%5Btype%5D%5B%5D=${q.type.toUpperCase()}` : ""}`;
+      const j: any = await getJson(u).catch(() => null); if (!j?.results) return null;
+      return { query: q.q, total: j.count, documents: j.results.map((d: any) => ({ title: d.title, type: d.type, agencies: (d.agencies ?? []).map((a: any) => a.name), publication_date: d.publication_date,
+        comments_close_on: d.comments_close_on ?? null, abstract: d.abstract ? String(d.abstract).slice(0, 400) : null, url: d.html_url, pdf: d.pdf_url })), source: "Federal Register (public domain)", as_of: now() };
+    },
+  },
+  {
+    path: "/polymarket-markets", price: "$0.003", label: "Polymarket markets",
+    description: "Polymarket prediction markets: active markets matching a keyword (or the top by volume) with each outcome's price (implied probability), 24h and total volume, liquidity and end date. $0.003, no API key.",
+    params: { q: { example: "bitcoin", pattern: /^[\s\S]{1,100}$/, description: "keyword to match in the question" }, limit: { default: "10", pattern: /^\d{1,2}$/, message: "limit must be 1-50" } },
+    output_example: { markets: [{ question: "Will Bitcoin reach $100k in 2026?", outcomes: [{ name: "Yes", price: 0.18 }, { name: "No", price: 0.82 }], volume_24h: 125000, liquidity: 80000, end_date: "2026-12-31" }] },
+    run: async (q) => {
+      const j: any = await getJson("https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=500&order=volume24hr&ascending=false").catch(() => null);
+      if (!Array.isArray(j)) return null;
+      const kw = (q.q || "").toLowerCase();
+      const rows = j.filter((m: any) => !kw || String(m.question).toLowerCase().includes(kw)).slice(0, Math.min(50, Number(q.limit || 10)));
+      const parse = (s: any) => { try { return JSON.parse(s); } catch { return []; } };
+      return { query: q.q ?? null, count: rows.length, markets: rows.map((m: any) => { const names = parse(m.outcomes), prices = parse(m.outcomePrices);
+        return { question: m.question, slug: m.slug, outcomes: names.map((n: string, i: number) => ({ name: n, price: prices[i] == null ? null : Number(prices[i]) })),
+          volume_24h: Number(m.volume24hr ?? 0), volume_total: Number(m.volume ?? 0), liquidity: Number(m.liquidity ?? 0), end_date: m.endDate ?? null, url: `https://polymarket.com/event/${m.slug}` }; }), source: "Polymarket", as_of: now() };
+    },
+  },
+  {
+    path: "/npm-package", price: "$0.001", label: "npm package info",
+    description: "npm package info: latest version, publish date, weekly downloads, license, dependencies count, repository and deprecation status for any npm package. For coding agents choosing a dependency. $0.001, no API key.",
+    params: { name: { required: true, example: "viem", pattern: /^(@[\w.-]+\/)?[\w.-]{1,214}$/, message: "name must be an npm package name" } },
+    output_example: { name: "viem", version: "2.21.0", weekly_downloads: 9208188, license: "MIT", repository: "https://github.com/wevm/viem" },
+    run: async (q) => {
+      const n = q.name.startsWith("@") ? "@" + encodeURIComponent(q.name.slice(1)) : encodeURIComponent(q.name);
+      const [doc, dl]: any = await Promise.all([getJson(`https://registry.npmjs.org/${n}`).catch(() => null), getJson(`https://api.npmjs.org/downloads/point/last-week/${q.name}`).catch(() => null)]);
+      if (!doc?.["dist-tags"]) return null;
+      const v = doc["dist-tags"].latest, m = doc.versions?.[v] ?? {};
+      return { name: doc.name, version: v, published: doc.time?.[v] ?? null, description: doc.description ?? null, weekly_downloads: dl?.downloads ?? null, license: m.license ?? doc.license ?? null,
+        dependencies: Object.keys(m.dependencies ?? {}).length, deprecated: m.deprecated ?? null, repository: String(doc.repository?.url ?? "").replace(/^git\+/, "").replace(/\.git$/, "") || null,
+        homepage: doc.homepage ?? null, versions_count: Object.keys(doc.versions ?? {}).length, as_of: now() };
+    },
+  },
+  {
+    path: "/pypi-package", price: "$0.001", label: "PyPI package info",
+    description: "PyPI package info: latest version, release date, summary, license, required Python, project links and yanked status for any Python package. For coding agents choosing a dependency. $0.001, no API key.",
+    params: { name: { required: true, example: "requests", pattern: /^[A-Za-z0-9._-]{1,100}$/, message: "name must be a PyPI package name" } },
+    output_example: { name: "requests", version: "2.32.3", requires_python: ">=3.8", license: "Apache-2.0", home_page: "https://requests.readthedocs.io" },
+    run: async (q) => {
+      const j: any = await getJson(`https://pypi.org/pypi/${encodeURIComponent(q.name)}/json`).catch(() => null); if (!j?.info) return null;
+      const i = j.info, files = j.urls ?? [];
+      return { name: i.name, version: i.version, released: files[0]?.upload_time_iso_8601 ?? null, summary: i.summary, license: i.license_expression ?? (i.license && i.license.length < 80 ? i.license : null),
+        requires_python: i.requires_python, author: i.author || i.author_email || null, project_urls: i.project_urls ?? null, yanked: i.yanked, releases_count: Object.keys(j.releases ?? {}).length, as_of: now() };
+    },
+  },
+  {
+    path: "/cve", price: "$0.001", label: "CVE lookup",
+    description: "CVE lookup: the official record for a CVE ID (description, affected products and versions, CVSS score and severity, CWE, publish date and references) from the CVE Program. For security and coding agents. $0.001, no API key.",
+    params: { id: { required: true, example: "CVE-2021-44228", pattern: /^CVE-\d{4}-\d{4,7}$/i, message: "id must look like CVE-2021-44228" } },
+    output_example: { id: "CVE-2021-44228", title: "Apache Log4j2 JNDI features…", cvss: 10, severity: "CRITICAL", published: "2021-12-10", affected: [{ vendor: "Apache Software Foundation", product: "Apache Log4j2" }] },
+    run: async (q) => {
+      const j: any = await getJson(`https://cveawg.mitre.org/api/cve/${q.id.toUpperCase()}`).catch(() => null); if (!j?.cveMetadata) return null;
+      const cna = j.containers?.cna ?? {}; const adp = (j.containers?.adp ?? []).flatMap((a: any) => a.metrics ?? []);
+      const metric = [...(cna.metrics ?? []), ...adp].map((m: any) => m.cvssV3_1 ?? m.cvssV3_0 ?? m.cvssV4_0).find(Boolean);
+      return { id: j.cveMetadata.cveId, state: j.cveMetadata.state, title: cna.title ?? null, description: cna.descriptions?.find((d: any) => d.lang?.startsWith("en"))?.value ?? null,
+        cvss: metric?.baseScore ?? null, severity: metric?.baseSeverity ?? null, vector: metric?.vectorString ?? null, cwe: cna.problemTypes?.[0]?.descriptions?.[0]?.cweId ?? null,
+        published: j.cveMetadata.datePublished ?? null, updated: j.cveMetadata.dateUpdated ?? null,
+        affected: (cna.affected ?? []).slice(0, 10).map((a: any) => ({ vendor: a.vendor, product: a.product, versions: (a.versions ?? []).slice(0, 5).map((v: any) => v.version + (v.lessThan ? ` < ${v.lessThan}` : "")) })),
+        references: (cna.references ?? []).slice(0, 8).map((r: any) => r.url), source: "CVE Program (MITRE)", as_of: now() };
+    },
+  },
+  {
+    path: "/arxiv-search", price: "$0.002", label: "arXiv paper search",
+    description: "arXiv paper search: research papers matching your terms with title, authors, abstract, categories, dates and PDF link, newest first, up to 20. For research agents. $0.002, no API key. Thank you to arXiv for use of its open access interoperability.",
+    params: { q: { required: true, example: "agent payments", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" }, limit: { default: "10", pattern: /^\d{1,2}$/, message: "limit must be 1-20" } },
+    output_example: { query: "agent payments", papers: [{ id: "2511.01234", title: "…", authors: ["…"], published: "2026-11-02", pdf: "https://arxiv.org/pdf/2511.01234" }], order: "relevance" },
+    run: async (q) => {
+      await arxivGate();
+      const n = Math.min(20, Number(q.limit || 10));
+      const terms = q.q.trim().split(/\s+/).filter(Boolean).slice(0, 8).map((w) => `all:${encodeURIComponent(w.replace(/[^\p{L}\p{N}-]/gu, ""))}`).filter((x) => x !== "all:").join("+AND+");
+      const r = await fetch(`https://export.arxiv.org/api/query?search_query=${terms}&sortBy=relevance&max_results=${n}`, { signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) return null;
+      const doc: any = new DOMParser().parseFromString(await r.text(), "text/xml");
+      const papers = [...doc.querySelectorAll("entry")].map((e: any) => { const id = String(e.querySelector("id")?.textContent ?? "").split("/abs/")[1] ?? null;
+        return { id, title: e.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim(), authors: [...e.querySelectorAll("author > name")].map((a: any) => a.textContent.trim()).slice(0, 10),
+          abstract: e.querySelector("summary")?.textContent?.replace(/\s+/g, " ").trim().slice(0, 800), published: e.querySelector("published")?.textContent?.slice(0, 10),
+          categories: [...e.querySelectorAll("category")].map((c: any) => c.getAttribute("term")).slice(0, 5), pdf: id ? `https://arxiv.org/pdf/${id}` : null }; });
+      return { query: q.q, count: papers.length, papers, acknowledgement: "Thank you to arXiv for use of its open access interoperability.", as_of: now() };
+    },
+  },
+  {
+    path: "/doi", price: "$0.001", label: "DOI lookup",
+    description: "DOI lookup: the citation record for any DOI (title, authors, journal, publisher, date, type, citation count and link) from Crossref. Cite and verify sources. $0.001, no API key.",
+    params: { doi: { required: true, example: "10.1038/nature14539", pattern: /^10\.\d{4,9}\/\S{1,200}$/, message: "doi must look like 10.1038/nature14539" } },
+    output_example: { doi: "10.1038/nature14539", title: "Deep learning", authors: ["Yann LeCun", "Yoshua Bengio", "Geoffrey Hinton"], journal: "Nature", year: 2015, citations: 70000 },
+    run: async (q) => {
+      const j: any = await getJson(`https://api.crossref.org/works/${encodeURIComponent(q.doi)}`).catch(() => null); const m = j?.message; if (!m) return null;
+      const year = m.issued?.["date-parts"]?.[0]?.[0] ?? null;
+      return { doi: m.DOI, title: m.title?.[0] ?? null, authors: (m.author ?? []).slice(0, 20).map((a: any) => [a.given, a.family].filter(Boolean).join(" ")), journal: m["container-title"]?.[0] ?? null,
+        publisher: m.publisher ?? null, year, type: m.type, citations: m["is-referenced-by-count"] ?? null, url: m.URL, license: m.license?.[0]?.URL ?? null, source: "Crossref (metadata CC0)", as_of: now() };
+    },
+  },
+  {
+    path: "/hn-top", price: "$0.001", label: "Hacker News top stories",
+    description: "Hacker News top stories right now: title, link, points, comment count, author and age, up to 30. What developers are talking about today. $0.001, no API key.",
+    params: { limit: { default: "10", pattern: /^\d{1,2}$/, message: "limit must be 1-30" }, list: { default: "top", enum: ["top", "best", "new", "ask", "show"] } },
+    output_example: { list: "top", stories: [{ title: "…", url: "https://…", points: 412, comments: 188, by: "…", age_hours: 5 }] },
+    run: async (q) => {
+      const ids: any = await getJson(`https://hacker-news.firebaseio.com/v0/${q.list || "top"}stories.json`).catch(() => null); if (!Array.isArray(ids)) return null;
+      const items = await Promise.all(ids.slice(0, Math.min(30, Number(q.limit || 10))).map((id: number) => getJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`).catch(() => null)));
+      return { list: q.list || "top", stories: items.filter(Boolean).map((i: any) => ({ id: i.id, title: i.title, url: i.url ?? `https://news.ycombinator.com/item?id=${i.id}`, points: i.score, comments: i.descendants ?? 0, by: i.by,
+        age_hours: Math.round((Date.now() / 1000 - i.time) / 3600), discussion: `https://news.ycombinator.com/item?id=${i.id}` })), as_of: now() };
+    },
+  },
+  {
+    path: "/agent-readiness", price: "$0.004", label: "Agent readiness scan",
+    description: "Agent readiness scan: can AI agents use this website? Checks llms.txt, an MCP server, x402 payment discovery, OpenAPI, an A2A agent card, robots.txt rules for AI crawlers (GPTBot, ClaudeBot…) and sitemap, and scores it 0-100 with what to add. $0.004, no API key.",
+    params: { url: { required: true, example: "https://x402-seller-m8nx.onrender.com", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL" } },
+    output_example: { site: "https://example.com", score: 55, checks: { llms_txt: true, mcp: false, x402: false, openapi: true, agent_card: false, ai_crawlers_allowed: true, sitemap: true }, missing: ["MCP server", "x402"] },
+    run: async (q) => {
+      const u = new URL(q.url); const origin = `${u.protocol}//${u.host}`;
+      const has = async (path: string, test: (b: string, ct: string) => boolean) => { const r: any = await W.web(origin + path, "GET").catch(() => null); return !!r && r.status < 400 && test(String(r.body ?? ""), String(r.contentType ?? "")); };
+      const [llms, x402, openapi, card, mcp, robots, sitemap] = await Promise.all([
+        has("/llms.txt", (b) => b.trim().length > 20 && !/<html/i.test(b.slice(0, 200))),
+        has("/.well-known/x402.json", (b) => /x402|accepts|resources/i.test(b)),
+        has("/openapi.json", (b) => /"openapi"|"swagger"/.test(b)),
+        has("/.well-known/agent-card.json", (b) => /"name"/.test(b)).then(async (a) => a || has("/.well-known/agent.json", (b) => /"name"/.test(b))),
+        (async () => { try { await W.assertSafeUrl(origin + "/mcp"); const r = await fetch(origin + "/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x402-seller-readiness", version: "1" } } }) }); const t = await r.text(); return r.ok && /serverInfo|protocolVersion/.test(t); } catch { return false; } })(),
+        (async () => { const r: any = await W.web(origin + "/robots.txt", "GET").catch(() => null); if (!r || r.status >= 400) return true;
+          const b = String(r.body); return !/User-agent:\s*(GPTBot|ClaudeBot|anthropic-ai|CCBot|Google-Extended)[\s\S]{0,200}?Disallow:\s*\/\s*$/im.test(b); })(),
+        has("/sitemap.xml", (b) => /<urlset|<sitemapindex/i.test(b)),
+      ]);
+      const checks = { llms_txt: llms, mcp_server: mcp, x402_discovery: x402, openapi, agent_card: card, ai_crawlers_allowed: robots, sitemap };
+      const weights: Record<string, number> = { llms_txt: 20, mcp_server: 20, x402_discovery: 15, openapi: 15, agent_card: 10, ai_crawlers_allowed: 10, sitemap: 10 };
+      const names: Record<string, string> = { llms_txt: "/llms.txt", mcp_server: "an MCP server at /mcp", x402_discovery: "/.well-known/x402.json (x402 payments)", openapi: "/openapi.json", agent_card: "an A2A agent card", ai_crawlers_allowed: "robots.txt that lets AI crawlers in", sitemap: "/sitemap.xml" };
+      const score = Object.entries(checks).reduce((s, [k, v]) => s + (v ? weights[k] : 0), 0);
+      return { site: origin, score, checks, missing: Object.entries(checks).filter(([, v]) => !v).map(([k]) => names[k]), as_of: now() };
+    },
+  },
+
 ];
 
 // ─── Helpers for batch 2 ─────────────────────────────────────────────────────
@@ -1266,6 +1637,47 @@ async function esplora(path: string): Promise<(globalThis.Response & { source: s
   }
   return null;
 }
+
+// ─── Helpers for batch 5 ─────────────────────────────────────────────────────
+const UA = "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)";
+// MET Norway asks every client to identify itself and to cache; forecasts change hourly.
+async function metno(lat: number, lon: number): Promise<any> {
+  const la = lat.toFixed(3), lo = lon.toFixed(3);
+  return cached(`metno:${la}:${lo}`, async () => {
+    const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${la}&lon=${lo}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(12_000) });
+    if (!r.ok) throw new Error(`metno ${r.status}`);
+    return r.json();
+  }).catch(() => null);
+}
+// Nominatim's usage policy: at most 1 request per second, identify yourself, cache results.
+let nomChain: Promise<unknown> = Promise.resolve();
+const nomCache = new Map<string, { at: number; v: any }>();
+async function nominatim(path: string): Promise<any> {
+  const hit = nomCache.get(path); if (hit && Date.now() - hit.at < 7 * 86_400_000) return hit.v;
+  const run = nomChain.then(async () => {
+    const r = await fetch(`https://nominatim.openstreetmap.org/${path}`, { headers: { "user-agent": UA, "accept-language": "en" }, signal: AbortSignal.timeout(12_000) });
+    await new Promise((res) => setTimeout(res, 1100));
+    return r.ok ? r.json() : null;
+  });
+  nomChain = run.catch(() => null);
+  const v = await run.catch(() => null);
+  if (v) { nomCache.set(path, { at: Date.now(), v }); if (nomCache.size > 5000) nomCache.delete(nomCache.keys().next().value as string); }
+  return v;
+}
+async function placeFor(q: Record<string, string>): Promise<{ lat: number; lon: number; name: string; source: string } | null> {
+  if (q.lat && q.lon) { const lat = Number(q.lat), lon = Number(q.lon); return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, name: `${lat}, ${lon}`, source: "coordinates" } : null; }
+  if (!q.city) return null;
+  const j: any = await nominatim(`search?q=${encodeURIComponent(q.city)}&format=jsonv2&limit=1`);
+  return Array.isArray(j) && j[0] ? { lat: Number(j[0].lat), lon: Number(j[0].lon), name: j[0].display_name, source: "OpenStreetMap Nominatim (ODbL)" } : null;
+}
+function feelsLike(tC: number, rh: number, windKph: number): number {
+  if (tC <= 10 && windKph > 4.8) return Number((13.12 + 0.6215 * tC - 11.37 * windKph ** 0.16 + 0.3965 * tC * windKph ** 0.16).toFixed(1));
+  if (tC >= 27) { const T = tC * 9 / 5 + 32; const hi = -42.379 + 2.04901523 * T + 10.14333127 * rh - 0.22475541 * T * rh - 0.00683783 * T * T - 0.05481717 * rh * rh + 0.00122874 * T * T * rh + 0.00085282 * T * rh * rh - 0.00000199 * T * T * rh * rh; return Number((((hi - 32) * 5) / 9).toFixed(1)); }
+  return tC;
+}
+// arXiv asks for no more than one request every 3 seconds.
+let arxivNext = 0;
+async function arxivGate() { const wait = arxivNext - Date.now(); arxivNext = Math.max(Date.now(), arxivNext) + 3100; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
 
 // A compact disposable-email list (the most common throwaway providers).
 const DISPOSABLE = new Set([
