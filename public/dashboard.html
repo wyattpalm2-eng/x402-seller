@@ -112,6 +112,12 @@ tr.hl td{background:rgba(126,226,168,.035)}
 #acts .wk{max-width:46px}
 .weeks .wk.today .a{background:linear-gradient(180deg,var(--accent),rgba(126,226,168,.25))}
 .ua{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--ink-2);max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dpills{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.dpill{font:inherit;font-size:12px;color:var(--ink-2);background:var(--shell);border:1px solid var(--hair);border-radius:999px;padding:5px 12px;cursor:pointer;transition:background .4s var(--spring),color .4s var(--spring)}
+.dpill[aria-pressed="true"]{background:rgba(126,226,168,.12);color:var(--ink);border-color:rgba(126,226,168,.35)}
+.tag{display:inline-block;font-size:11px;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.tag.new{background:rgba(126,226,168,.12);color:var(--good)}
+.tag.back{background:rgba(255,255,255,.06);color:var(--ink-2)}
 .list{display:grid;gap:0}
 .list .row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--hair);font-size:12.5px}
 .list .row .k{color:var(--ink)}
@@ -244,9 +250,10 @@ tr.hl td{background:rgba(126,226,168,.035)}
         <thead><tr><th>Day</th><th class="r">Agents</th><th class="r">Agent requests</th><th class="r">Price checks</th><th class="r">Paid</th><th class="r">Directories</th><th class="r">Monitors</th><th class="r">People</th></tr></thead>
         <tbody id="actrows"></tbody>
       </table></div>
-      <div class="h" style="margin:26px 0 10px"><span class="lbl">Agents seen today</span><span class="sub" id="agentsub"></span></div>
+      <div class="h" style="margin:26px 0 10px"><span class="lbl">Agents by day</span><span class="sub" id="agentsub"></span></div>
+      <div class="dpills" id="agentdays" role="group" aria-label="Pick a day"></div>
       <div class="scroll"><table>
-        <thead><tr><th>Client</th><th class="r">Requests</th><th class="r">Price checks</th><th class="r">Paid</th><th>Looked at</th></tr></thead>
+        <thead><tr><th>Client</th><th>New or back</th><th class="r">Requests</th><th class="r">Price checks</th><th class="r">Paid</th><th>Looked at</th></tr></thead>
         <tbody id="agentrows"></tbody>
       </table></div>
     </div></div>
@@ -508,15 +515,34 @@ tr.hl td{background:rgba(126,226,168,.035)}
     if (!ad.length) { const tr = el("tr"); const td = el("td", "m", "Counting started on Dec 2; the first day fills in as requests arrive."); td.colSpan = 8; tr.append(td); $("actrows").append(tr); }
     const t = ad.find((d) => d.day === todayKey);
     $("actsub").textContent = t ? `Today: ${num(t.agent, "visitors")} agent${num(t.agent, "visitors") === 1 ? "" : "s"} made ${num(t.agent).toLocaleString()} requests (${num(t.agent, "priced")} price checks, ${num(t.agent, "paid")} paid). Directories and monitors made ${(num(t.directory) + num(t.monitor)).toLocaleString()} more; they check listings and never pay.` : "";
-    const ag = act?.todays_agents || [];
-    $("agentsub").textContent = act && !act.todays_agents ? "sign in to see client names" : ag.length ? `${ag.length} clients · since the last restart` : "none yet today";
-    ag.forEach((a) => {
-      const tr = el("tr", a.paid ? "hl" : null);
-      const c = el("td"); c.append(el("div", "ua", a.user_agent)); c.title = a.user_agent; tr.append(c);
-      [a.requests, a.priced, a.paid].forEach((v, i) => { const td = el("td", "r"); td.append(el("b", i === 2 && v ? "g" : null, String(v))); tr.append(td); });
-      const p = el("td"); p.append(el("div", "ua", a.paths.join("  "))); tr.append(p);
-      $("agentrows").append(tr);
+    // Agents by day: every client on each day (kept across restarts), marked new or returning.
+    const abd = act?.agents_by_day || [], pills = $("agentdays"); pills.textContent = "";
+    const showDay = (d) => {
+      $("agentrows").textContent = "";
+      [...pills.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.day === d.day)));
+      $("agentsub").textContent = `${d.clients} client${d.clients === 1 ? "" : "s"} · ${d.new} new · ${d.returning} came back`;
+      d.agents.forEach((a) => {
+        const tr = el("tr", a.paid ? "hl" : null);
+        const c = el("td"); c.append(el("div", "ua", a.user_agent)); c.title = a.user_agent; tr.append(c);
+        const st = el("td"); const tag = a.returning
+          ? el("span", "tag back", `Back · ${a.days_seen} days`) : el("span", "tag new", "New");
+        tag.title = a.returning ? `First seen ${a.first_seen}, last seen before this on ${a.last_seen_before}` : "First time this client showed up";
+        st.append(tag); tr.append(st);
+        [a.requests, a.priced, a.paid].forEach((v, i) => { const td = el("td", "r"); td.append(el("b", i === 2 && v ? "g" : null, String(v))); tr.append(td); });
+        const p = el("td"); p.append(el("div", "ua", a.paths.join("  "))); tr.append(p);
+        $("agentrows").append(tr);
+      });
+      if (!d.agents.length) { const tr = el("tr"); const td = el("td", "m", "No agent clients this day."); td.colSpan = 6; tr.append(td); $("agentrows").append(tr); }
+    };
+    abd.slice(0, 14).forEach((d) => {
+      const b = el("button", "dpill", d.day === todayKey ? "Today" : day(d.day + "T12:00:00Z"));
+      b.type = "button"; b.dataset.day = d.day; b.addEventListener("click", () => showDay(d)); pills.append(b);
     });
+    if (abd.length) showDay(abd[0]);
+    else {
+      $("agentsub").textContent = act && !act.agents_by_day ? "sign in to see client names" : "none yet";
+      const tr = el("tr"); const td = el("td", "m", act && !act.agents_by_day ? "Sign in to see which clients came." : "No agent clients recorded yet."); td.colSpan = 6; tr.append(td); $("agentrows").append(tr);
+    }
 
     // Live since restart
     const lv = $("live"); lv.textContent = "";

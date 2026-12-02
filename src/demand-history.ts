@@ -17,14 +17,16 @@
  * data/, which a GitHub Action commits, so the series outlives Render's
  * ephemeral disk and becomes a public, append-only history.
  *
- * Deliberately snapshots the AGGREGATE only — no IPs, no user-agents — so the
- * committed file carries no PII, matching what /demand already publishes.
+ * No IPs. Since 2026-12-02 each row also carries the user-agent strings of agent-class callers
+ * (software names like "python-httpx/0.27", with emails, IPs and long tokens stripped by
+ * activity.sanitizeUA, and looked-up addresses removed from paths) so the dashboard can show every
+ * client per day across restarts and say which ones came back.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { demandReport } from "./demand.js";
-import { activitySnapshot, dailyActivity, type DayCounts } from "./activity.js";
+import { activitySnapshot, agentsByDay as agentsFrom, agentsSnapshot, dailyActivity, type AgentSnap, type DayCounts } from "./activity.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -51,6 +53,8 @@ type Snapshot = {
   mcp_by_tool?: Record<string, number>;
   /** Every request by UTC day and caller class (activity.ts). Absent before 2026-12-02. */
   activity?: Record<string, DayCounts>;
+  /** Agent clients per UTC day (activity.ts). Absent before 2026-12-02. */
+  agents?: Record<string, AgentSnap[]>;
 };
 
 function snapshot(): Snapshot {
@@ -79,6 +83,7 @@ function snapshot(): Snapshot {
     by_endpoint: byEndpoint,
     mcp_by_tool: { ...(d.mcp_tool_calls ?? {}) },
     activity: activitySnapshot(),
+    agents: agentsSnapshot(),
   };
 }
 
@@ -149,6 +154,10 @@ export function startDemandHistory(): void {
 }
 
 /** Day-by-day activity by caller class, across restarts (activity.ts). */
+export function agentsByDay(maxDays = 30) {
+  return agentsFrom(demandHistory(), (demandReport() as any).startedAt, maxDays);
+}
+
 export function activityByDay(maxDays = 30) {
   return dailyActivity(demandHistory(), (demandReport() as any).startedAt, maxDays);
 }

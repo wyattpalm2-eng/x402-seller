@@ -45,8 +45,8 @@ import { accuracyPage } from "./accuracy.js";
 import { MODEL_META, CALIBRATION } from "./survival.js";
 import { startKeepalive, keepaliveStats } from "./keepalive.js";
 import { demandReport, bumpDemo } from "./demand.js";
-import { demandHistory, demandTrend, startDemandHistory, activityByDay } from "./demand-history.js";
-import { recordActivity, todaysAgents } from "./activity.js";
+import { demandHistory, demandTrend, startDemandHistory, activityByDay, agentsByDay } from "./demand-history.js";
+import { recordActivity } from "./activity.js";
 import { startTruth, truthWeatherSummary, truthWeatherRaw } from "./truth.js";
 import { startTruthSignal, truthSignalSummary, truthSignalRaw } from "./truth-signal.js";
 import { companyPage } from "./company.js";
@@ -520,7 +520,7 @@ app.get("/demand/history/raw", freeRateLimit, (_req, res) => res.json({ rows: de
 // Every request per UTC day by caller class (agent / directory / monitor / browser / self), across
 // restarts. Aggregates are public; today's agent user-agents only for the signed-in dashboard.
 app.get("/activity/daily", freeRateLimit, (req, res) =>
-  res.json({ ...activityByDay(Math.min(90, Number(req.query.days) || 30)), ...(dashAuthed(req) ? { todays_agents: todaysAgents() } : {}) }));
+  res.json({ ...activityByDay(Math.min(90, Number(req.query.days) || 30)), ...(dashAuthed(req) ? { agents_by_day: agentsByDay(Math.min(90, Number(req.query.days) || 30)) } : {}) }));
 // THE TRUTH ENGINE: every endpoint grades itself against reality in public.
 app.get("/truth", freeRateLimit, (_req, res) =>
   res.json({

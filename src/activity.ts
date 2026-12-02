@@ -36,9 +36,20 @@ export type DayCounts = Record<string, { requests: number; visitors: number } & 
 
 const SALT = crypto.randomBytes(16);
 const days = new Map<string, Map<Cls, { requests: number; visitors: Set<string>; kinds: Map<Kind, number> }>>();
-/** Today's agent-class callers by user-agent (memory only, shown to the signed-in dashboard). */
-const agentUAs = new Map<string, { day: string; requests: number; priced: number; paid: number; paths: Set<string> }>();
+/** Agent-class callers per UTC day, by (sanitized) user-agent. Snapshotted with the counts, so the
+ * list survives restarts and each day can say which clients came back. */
+type AgentRow = { requests: number; priced: number; paid: number; paths: Set<string> };
+const agentDays = new Map<string, Map<string, AgentRow>>();
 const MAX_UAS = 300;
+export type AgentSnap = { user_agent: string; requests: number; priced: number; paid: number; paths: string[] };
+
+/** A user-agent names software, but a few carry contact details or tokens: drop those before it is stored. */
+export function sanitizeUA(ua: string): string {
+  return ua.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "(email)").replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "(ip)")
+    .replace(/[A-Za-z0-9_\-]{32,}/g, "(token)").slice(0, 160);
+}
+/** Paths without the addresses or ids that were looked up (what a client did, not what it asked about). */
+const shapeOf = (p: string) => p.replace(/0x[a-fA-F0-9]{6,}/g, ":address").replace(/\/[A-Za-z0-9_\-]{24,}/g, "/:id").slice(0, 60);
 
 const DISCOVERY = /^\/(catalog|openapi\.json|llms(-full)?\.txt|robots\.txt|sitemap\.xml|\.well-known\/|mcp|discovery\/|x402(\.json|\/)|agents?\.json|toolkit\/status|health)/;
 const SKIP = /^\/(favicon\.ico|dashboard)/;
@@ -84,12 +95,14 @@ export function recordActivity(req: Request, res: Response, paidPaths: Set<strin
   c.kinds.set(kind, (c.kinds.get(kind) ?? 0) + 1);
   c.visitors.add(crypto.createHmac("sha256", SALT).update(ip).digest("base64").slice(0, 12));
   if (cls === "agent") {
-    const key = ua || "(no user-agent)";
-    let a = agentUAs.get(key);
-    if (!a || a.day !== day) { a = { day, requests: 0, priced: 0, paid: 0, paths: new Set() }; agentUAs.set(key, a); }
+    const key = ua ? sanitizeUA(ua) : "(no user-agent)";
+    let m = agentDays.get(day);
+    if (!m) { m = new Map(); agentDays.set(day, m); for (const k of [...agentDays.keys()].sort().slice(0, -3)) agentDays.delete(k); }
+    let a = m.get(key);
+    if (!a) { a = { requests: 0, priced: 0, paid: 0, paths: new Set() }; m.set(key, a); }
     a.requests++; if (kind === "priced") a.priced++; if (kind === "paid") a.paid++;
-    if (a.paths.size < 12) a.paths.add(path.slice(0, 60));
-    if (agentUAs.size > MAX_UAS) { const old = [...agentUAs.entries()].sort((x, y) => x[1].requests - y[1].requests)[0]; if (old) agentUAs.delete(old[0]); }
+    if (a.paths.size < 12) a.paths.add(shapeOf(path));
+    if (m.size > MAX_UAS) { const old = [...m.entries()].sort((x, y) => x[1].requests - y[1].requests)[0]; if (old) m.delete(old[0]); }
   }
 }
 
@@ -103,11 +116,52 @@ export function activitySnapshot(): Record<string, DayCounts> {
   return out;
 }
 
-/** Today's agent-class callers (user-agents), busiest first. For the signed-in dashboard only. */
-export function todaysAgents() {
-  const day = dayOf();
-  return [...agentUAs.entries()].filter(([, a]) => a.day === day).sort((x, y) => y[1].requests - x[1].requests).slice(0, 25)
-    .map(([ua, a]) => ({ user_agent: ua, requests: a.requests, priced: a.priced, paid: a.paid, paths: [...a.paths] }));
+/** This process's agent clients per day, busiest first (stored in each demand-history snapshot). */
+export function agentsSnapshot(perDay = 100): Record<string, AgentSnap[]> {
+  const out: Record<string, AgentSnap[]> = {};
+  for (const [day, m] of agentDays)
+    out[day] = [...m.entries()].sort((x, y) => y[1].requests - x[1].requests).slice(0, perDay)
+      .map(([ua, a]) => ({ user_agent: ua, requests: a.requests, priced: a.priced, paid: a.paid, paths: [...a.paths] }));
+  return out;
+}
+
+/**
+ * Agent clients for every recorded day, from committed snapshots plus the live process, each marked
+ * new or returning. Per process a client's figure for a day is its largest snapshot; processes are
+ * then summed, the same rule as dailyActivity().
+ */
+export function agentsByDay(history: { bootedAt: string; agents?: Record<string, AgentSnap[]> }[], bootedAt: string, maxDays = 30) {
+  const perBoot = new Map<string, Map<string, Map<string, AgentSnap>>>();
+  const take = (boot: string, ag: Record<string, AgentSnap[]> | undefined) => {
+    if (!ag) return;
+    const b = perBoot.get(boot) ?? new Map(); perBoot.set(boot, b);
+    for (const [day, rows] of Object.entries(ag)) {
+      const d = b.get(day) ?? new Map<string, AgentSnap>(); b.set(day, d);
+      for (const r of rows) { const prev = d.get(r.user_agent); if (!prev || r.requests >= prev.requests) d.set(r.user_agent, r); }
+    }
+  };
+  for (const r of history) take(r.bootedAt, r.agents);
+  take(bootedAt, agentsSnapshot());
+  const total = new Map<string, Map<string, AgentSnap>>();
+  for (const b of perBoot.values()) for (const [day, d] of b) {
+    const t = total.get(day) ?? new Map<string, AgentSnap>(); total.set(day, t);
+    for (const r of d.values()) {
+      const s = t.get(r.user_agent) ?? { user_agent: r.user_agent, requests: 0, priced: 0, paid: 0, paths: [] };
+      s.requests += r.requests; s.priced += r.priced; s.paid += r.paid;
+      s.paths = [...new Set([...s.paths, ...r.paths])].slice(0, 12);
+      t.set(r.user_agent, s);
+    }
+  }
+  const allDays = [...total.keys()].sort();
+  const seen = new Map<string, string[]>(); // user-agent -> days it showed up, oldest first
+  for (const day of allDays) for (const ua of total.get(day)!.keys()) seen.set(ua, [...(seen.get(ua) ?? []), day]);
+  return allDays.slice(-maxDays).reverse().map((day) => {
+    const agents = [...total.get(day)!.values()].sort((x, y) => y.requests - x.requests).map((a) => {
+      const before = seen.get(a.user_agent)!.filter((d) => d < day);
+      return { ...a, returning: before.length > 0, first_seen: seen.get(a.user_agent)![0], days_seen: before.length + 1, last_seen_before: before.at(-1) ?? null };
+    });
+    return { day, clients: agents.length, new: agents.filter((a) => !a.returning).length, returning: agents.filter((a) => a.returning).length, agents };
+  });
 }
 
 /**
