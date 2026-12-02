@@ -1528,15 +1528,17 @@ const ALL_TOOLS: Tool[] = [
   },
   {
     path: "/arxiv-search", price: "$0.002", label: "arXiv paper search",
-    description: "arXiv paper search: research papers matching your terms with title, authors, abstract, categories, dates and PDF link, newest first, up to 20. For research agents. $0.002, no API key. Thank you to arXiv for use of its open access interoperability.",
+    description: "arXiv paper search: research papers matching your terms with title, authors, abstract, categories, dates and PDF link, most relevant first, up to 20. For research agents. From arXiv's API, or the OpenAlex index of arXiv (CC0) when arXiv is unavailable. No API key. Thank you to arXiv for use of its open access interoperability.",
     params: { q: { required: true, example: "agent payments", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" }, limit: { default: "10", pattern: /^\d{1,2}$/, message: "limit must be 1-20" } },
     output_example: { query: "agent payments", papers: [{ id: "2511.01234", title: "…", authors: ["…"], published: "2026-11-02", pdf: "https://arxiv.org/pdf/2511.01234" }], order: "relevance" },
     run: async (q) => {
       await arxivGate();
       const n = Math.min(20, Number(q.limit || 10));
       const terms = q.q.trim().split(/\s+/).filter(Boolean).slice(0, 8).map((w) => `all:${encodeURIComponent(w.replace(/[^\p{L}\p{N}-]/gu, ""))}`).filter((x) => x !== "all:").join("+AND+");
-      const r = await fetch(`https://export.arxiv.org/api/query?search_query=${terms}&sortBy=relevance&max_results=${n}`, { signal: AbortSignal.timeout(15_000) });
-      if (!r.ok) return null;
+      const r = await fetch(`https://export.arxiv.org/api/query?search_query=${terms}&sortBy=relevance&max_results=${n}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      // arXiv refuses Render's shared IP. Fallback: OpenAlex (data released CC0), filtered to the
+      // arXiv source, which carries the same papers with authors, abstract and arXiv link.
+      if (!r?.ok) return openAlexArxiv(q.q, n);
       const doc: any = new DOMParser().parseFromString(await r.text(), "text/xml");
       const papers = [...doc.querySelectorAll("entry")].map((e: any) => { const id = String(e.querySelector("id")?.textContent ?? "").split("/abs/")[1] ?? null;
         return { id, title: e.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim(), authors: [...e.querySelectorAll("author > name")].map((a: any) => a.textContent.trim()).slice(0, 10),
@@ -2390,6 +2392,25 @@ if (process.env.NODE_ENV !== "test") {
 // GDELT asks for no more than one request every 5 seconds.
 let gdeltNext = 0;
 async function gdeltGate() { const wait = gdeltNext - Date.now(); gdeltNext = Math.max(Date.now(), gdeltNext) + 5200; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
+/** arXiv papers via OpenAlex (CC0), relevance-ranked; used when arXiv's own API refuses us. */
+async function openAlexArxiv(query: string, n: number): Promise<any | null> {
+  const r = await fetch(`https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=primary_location.source.id:S4306400194&per_page=${n}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const j: any = await r.json();
+  const papers = (j?.results ?? []).map((w: any) => {
+    const url: string = w.primary_location?.landing_page_url ?? "";
+    const id = url.includes("/abs/") ? url.split("/abs/")[1] : null;
+    let abstract: string | null = null;
+    if (w.abstract_inverted_index) {
+      const pos: [number, string][] = [];
+      for (const [word, idx] of Object.entries<number[]>(w.abstract_inverted_index)) for (const i of idx) pos.push([i, word]);
+      abstract = pos.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(" ").slice(0, 800);
+    }
+    return { id, title: w.title ?? w.display_name, authors: (w.authorships ?? []).map((a: any) => a.author?.display_name).filter(Boolean).slice(0, 10), abstract,
+      published: w.publication_date ?? null, categories: (w.topics ?? []).map((t: any) => t.display_name).slice(0, 3), pdf: id ? `https://arxiv.org/pdf/${id}` : null, doi: w.doi ?? null };
+  });
+  return papers.length ? { query, count: papers.length, papers, source: "OpenAlex (CC0) index of arXiv", acknowledgement: "Metadata from OpenAlex (openalex.org, CC0). Papers hosted by arXiv.", as_of: now() } : null;
+}
 // arXiv asks for no more than one request every 3 seconds.
 let arxivNext = 0;
 async function arxivGate() { const wait = arxivNext - Date.now(); arxivNext = Math.max(Date.now(), arxivNext) + 3100; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
