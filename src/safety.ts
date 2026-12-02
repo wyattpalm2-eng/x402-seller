@@ -49,6 +49,7 @@ import { survival } from "./survival.js";
 import { price } from "./prices.js";
 import { onchainMarket, dexChainKey } from "./dexchain.js";
 import { simulateTrade } from "./honeypot.js";
+import { contractScan } from "./contractscan.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 // Carries the survival model — see the pricing note in composites.ts.
@@ -578,8 +579,11 @@ export async function safetyReport(chainKey: string, address: string) {
     redFlags.push(`liquidity under $${DEAD_LIQUIDITY_FLOOR} (${dexLiq < 1000 ? Math.round(dexLiq) : "$" + Math.round(dexLiq/1000) + "k"}) — too small to rug-pull, downgraded from danger to warning`);
   }
 
+  // Our own on-chain contract scan (src/contractscan.ts): a second static source next to GoPlus.
+  const scan = await cached(`scan:${chainKey}:${addr}`, () => contractScan(chainKey, addr)).catch(() => null);
   const sources = [
     t ? "goplus (static)" : null,
+    scan?.is_contract ? "onchain contract scan (bytecode + owner + proxy slots)" : null,
     hp ? "buy/sell simulation (eth_simulateV1)" : null,
     bs ? "blockscout (verification + holders)" : null,
     badLookup ? "known-bad address lists (ofac + mew + scamsniffer)" : null,
@@ -721,6 +725,8 @@ export async function safetyReport(chainKey: string, address: string) {
       largest_wallet_pct: haveHolders ? largestWalletPct : null, // insider concentration (contracts/burns excluded)
       top_wallets_pct: haveHolders ? insiderClusterPct : null,
     },
+    contract_scan: scan?.is_contract ? { risk_level: scan.risk_level, owner: scan.owner, ownership_renounced: scan.ownership_renounced, upgradeable_proxy: scan.upgradeable_proxy,
+      implementation: scan.implementation, exposes: (scan.capabilities ?? []).map((c: any) => c.label), active_risks: scan.active_risks } : null,
     sources,
     // Our own measured accuracy for THIS verdict, attached to the thing the buyer is paying for.
     // Our published calibration currently shows the score inverted: tokens we call "ok" rugged
