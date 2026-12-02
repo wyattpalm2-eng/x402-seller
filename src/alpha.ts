@@ -69,10 +69,10 @@ export async function launchRadar(chainKey: string): Promise<any | null> {
   // instead (src/onchainlaunches.ts) so the radar still answers.
   let j: any = null;
   let source = "geckoterminal";
-  try {
+  // On Base the DEX factories are read first (public chain data); GeckoTerminal, whose terms forbid
+  // redistribution, is used for other chains only.
+  if (chainKey !== "base") {
     j = await getJson(`https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(gt)}/new_pools`);
-  } catch (e) {
-    if (chainKey !== "base") throw e;
   }
   let onchain: any[] | null = null;
   if (!(j?.data ?? []).length && chainKey === "base") {

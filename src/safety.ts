@@ -10,7 +10,7 @@
  *   1. GoPlus (static bytecode analysis) — honeypot heuristics, taxes, mint/owner
  *      privileges, LP holders, "same-creator honeypot" flag, and HOLDER CONCENTRATION
  *      (insider dump risk from the top-holder list, excluding contracts + burn/dead addresses).
- *   2. Honeypot.is (DYNAMIC simulation) — actually executes a simulated buy AND
+ *   2. Our own DYNAMIC simulation (src/honeypot.ts, eth_simulateV1) — executes a simulated buy AND
  *      sell on-chain, so it catches sell-traps the static scanner misses and
  *      clears benign tokens GoPlus over-flags. Confirmed to cover ETH/BSC/Base.
  *
@@ -48,6 +48,7 @@ import { freshRugRead, MODEL_V2_META, isEstablished, AVOID_RUG_PCT } from "./rug
 import { survival } from "./survival.js";
 import { price } from "./prices.js";
 import { onchainMarket, dexChainKey } from "./dexchain.js";
+import { simulateTrade } from "./honeypot.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 // Carries the survival model — see the pricing note in composites.ts.
@@ -65,7 +66,8 @@ const GOPLUS_CHAINS: Record<string, string> = {
   optimism: "10",
 };
 export const SAFETY_CHAINS = [...Object.keys(GOPLUS_CHAINS), "solana"];
-// Chains where Honeypot.is dynamic simulation is available (verified live).
+// Chains where the old Honeypot.is simulation was available (kept for reference; our own simulator
+// in src/honeypot.ts covers Base, Ethereum, Arbitrum, Optimism and Polygon).
 // Elsewhere we degrade to GoPlus-only and say so in the report.
 const HONEYPOT_CHAINS = new Set(["1", "56", "8453"]);
 
@@ -251,29 +253,29 @@ const pct = (v: unknown): number | null => {
   return Number.isFinite(n) ? Number((n * 100).toFixed(2)) : null;
 };
 
-/** Honeypot.is dynamic buy/sell simulation. Returns null off-chain or on error. */
+/**
+ * Dynamic buy/sell simulation, run by us (src/honeypot.ts, eth_simulateV1 on a public node).
+ * Replaced honeypot.is on 2026-12-02: its API terms prohibit reselling its results. Taxes are in
+ * percent, as the old feed reported them. Per-holder sell tests are not part of our simulation, so
+ * holders_tested/holders_cant_sell are null. null = could not simulate (unknown, never "safe").
+ */
 async function honeypotSim(chainId: string, address: string) {
-  if (!HONEYPOT_CHAINS.has(chainId)) return null;
-  const j = await cached(`hp:${chainId}:${address.toLowerCase()}`, () =>
-    getJson(
-      `https://api.honeypot.is/v2/IsHoneypot?address=${encodeURIComponent(address)}&chainID=${encodeURIComponent(chainId)}`,
-    ),
-  );
-  if (!j || typeof j !== "object") return null;
-  const sim = j.simulationResult ?? {};
-  const sum = j.summary ?? {};
-  const ha = j.holderAnalysis ?? {};
+  const sim = await cached(`sim:${chainId}:${address.toLowerCase()}`, () => simulateTrade(chainId, address)).catch(() => null);
+  if (!sim) return null;
+  const pct = (x: number | null) => (x == null ? null : Number((x * 100).toFixed(2)));
   return {
-    is_honeypot: j.honeypotResult?.isHoneypot === true,
-    sim_success: j.simulationSuccess === true,
-    buy_tax: num(sim.buyTax),
-    sell_tax: num(sim.sellTax),
-    transfer_tax: num(sim.transferTax),
-    risk: sum.risk ?? null,
-    risk_level: num(sum.riskLevel), // 0 (safe) .. higher = worse
-    flags: Array.isArray(j.flags) ? j.flags.slice(0, 10) : [],
-    holders_tested: num(ha.holders),
-    holders_cant_sell: num(ha.failed),
+    is_honeypot: sim.is_honeypot,
+    sim_success: sim.buy_ok && sim.sell_ok,
+    buy_tax: pct(sim.buy_tax),
+    sell_tax: pct(sim.sell_tax),
+    transfer_tax: null,
+    risk: sim.reason,
+    risk_level: null,
+    flags: sim.reason ? [sim.reason] : [],
+    holders_tested: null,
+    holders_cant_sell: null,
+    pool: sim.pool,
+    dex: sim.dex,
   };
 }
 
@@ -283,7 +285,7 @@ export async function safetyReport(chainKey: string, address: string) {
   const chainId = GOPLUS_CHAINS[chainKey]; // validated upstream
   const addr = address.toLowerCase();
 
-  // Independent sources in parallel: static (GoPlus) + dynamic (Honeypot.is) + curated GitHub lists
+  // Independent sources in parallel: static (GoPlus) + dynamic (our eth_simulateV1 buy/sell) + curated GitHub lists
   // (3-source known-bad blocklist, reputable allowlist) + DEX market age/liquidity (DexScreener). All
   // keyless; each .catch keeps a single upstream hiccup from ever breaking a paid call.
   const [gp, hp, trusted, badLookup, dex] = await Promise.all([
@@ -419,7 +421,7 @@ export async function safetyReport(chainKey: string, address: string) {
       ]
     : [];
 
-  // ── Dynamic signals (Honeypot.is live buy/sell simulation) ──
+  // ── Dynamic signals (our live buy/sell simulation, src/honeypot.ts) ──
   const dynChecks: Array<[string, boolean, number]> = [];
   if (hp) {
     if (hp.is_honeypot) {
@@ -578,7 +580,7 @@ export async function safetyReport(chainKey: string, address: string) {
 
   const sources = [
     t ? "goplus (static)" : null,
-    hp ? "honeypot.is (dynamic sim)" : null,
+    hp ? "buy/sell simulation (eth_simulateV1)" : null,
     bs ? "blockscout (verification + holders)" : null,
     badLookup ? "known-bad address lists (ofac + mew + scamsniffer)" : null,
     trusted ? "reputable token list (uniswap default)" : null,
@@ -745,7 +747,7 @@ safetyRouter.get("/onchain/safety", (req: Request, res: Response) => {
 export const safetyRoutes = {
   "GET /onchain/safety": {
     accepts: [{ scheme: "exact", price: PRICE_SAFETY, network: NETWORK, payTo: getReceiveAddress() }],
-    description: "Rug and honeypot read fusing static analysis (GoPlus), a LIVE buy/sell simulation (Honeypot.is) and a rug model fit on 3,354 graded launches. Tested out of time on 1,007 tokens it never saw: when it puts a fresh launch in its avoid band, 95% of those rugged within 6h. It never calls a fresh launch safe (about 56% rug); established tokens are judged on their sell simulation and taxes. See /model.",
+    description: "Rug and honeypot read fusing static analysis (GoPlus), a LIVE buy/sell simulation (run by us on-chain) and a rug model fit on 3,354 graded launches. Tested out of time on 1,007 tokens it never saw: when it puts a fresh launch in its avoid band, 95% of those rugged within 6h. It never calls a fresh launch safe (about 56% rug); established tokens are judged on their sell simulation and taxes. See /model.",
     mimeType: "application/json",
   },
 };

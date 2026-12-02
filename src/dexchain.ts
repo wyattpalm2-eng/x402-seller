@@ -26,7 +26,7 @@ type ChainCfg = {
 const UNI_V3_DEFAULT: Address = "0x1F98431c8aD98523631AE4a59f267346ea31F984";
 const CHAINS: Record<string, ChainCfg> = {
   base: {
-    key: "base", chain: base, rpcs: ["https://base-rpc.publicnode.com", "https://mainnet.base.org"], logRpc: "https://base-rpc.publicnode.com", blockSec: 2, logRange: 10_000, archive: true,
+    key: "base", chain: base, rpcs: ["https://base-rpc.publicnode.com", "https://mainnet.base.org"], logRpc: "https://base-rpc.publicnode.com", blockSec: 0.2, logRange: 50_000, archive: true,
     native: "0x4200000000000000000000000000000000000006", nativeSymbol: "WETH",
     stables: ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"],
     quotes: ["0x4200000000000000000000000000000000000006", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"],
@@ -49,7 +49,7 @@ const CHAINS: Record<string, ChainCfg> = {
     ],
   },
   arbitrum: {
-    key: "arbitrum", chain: arbitrum, rpcs: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], logRpc: "https://arb1.arbitrum.io/rpc", blockSec: 0.25, logRange: 40_000, archive: false,
+    key: "arbitrum", chain: arbitrum, rpcs: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], logRpc: "https://arb1.arbitrum.io/rpc", blockSec: 0.29, logRange: 40_000, archive: false,
     native: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", nativeSymbol: "WETH",
     stables: ["0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9"],
     quotes: ["0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9"],
@@ -71,7 +71,7 @@ const CHAINS: Record<string, ChainCfg> = {
     ],
   },
   polygon: {
-    key: "polygon", chain: polygon, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"], logRpc: "https://polygon-bor-rpc.publicnode.com", blockSec: 2, logRange: 9_000, archive: false,
+    key: "polygon", chain: polygon, rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"], logRpc: "https://polygon-bor-rpc.publicnode.com", blockSec: 1.5, logRange: 9_000, archive: false,
     native: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", nativeSymbol: "WPOL",
     stables: ["0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F"],
     quotes: ["0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F"],
@@ -83,6 +83,10 @@ const CHAINS: Record<string, ChainCfg> = {
   },
 };
 export const DEX_CHAINS = Object.keys(CHAINS);
+/** Wrapped native coin and RPC endpoints for a chain (used by the honeypot simulator). */
+export function chainMeta(key: string): { native: Address; nativeSymbol: string; rpcs: string[] } | null {
+  const c = CHAINS[key]; return c ? { native: c.native, nativeSymbol: c.nativeSymbol, rpcs: c.rpcs } : null;
+}
 const ALIASES: Record<string, string> = { eth: "ethereum", mainnet: "ethereum", "1": "ethereum", "8453": "base", "42161": "arbitrum", arb: "arbitrum", "10": "optimism", op: "optimism", "137": "polygon", matic: "polygon" };
 export const dexChainKey = (c?: string) => { const k = String(c ?? "base").toLowerCase(); return CHAINS[k] ? k : ALIASES[k] ?? null; };
 
@@ -184,6 +188,23 @@ async function quoteUsd(cfg: ChainCfg, quote: Address): Promise<number | null> {
 }
 
 /**
+ * Seconds per block, measured from the chain (cached for an hour). Block times change: Base went
+ * from 2 s to 0.2 s, and a hard-coded 2 s made a "24h" window on Base cover 2.4 hours.
+ */
+const blockTimeCache = new Map<string, { at: number; v: number }>();
+async function blockSeconds(cfg: ChainCfg): Promise<number> {
+  const hit = blockTimeCache.get(cfg.key);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.v;
+  try {
+    const c = logClient(cfg), head = await c.getBlockNumber();
+    const [a, b] = await Promise.all([c.getBlock({ blockNumber: head }), c.getBlock({ blockNumber: head - 2000n })]);
+    const v = Number(a.timestamp - b.timestamp) / 2000;
+    if (v > 0.05 && v < 30) { blockTimeCache.set(cfg.key, { at: Date.now(), v }); return v; }
+  } catch { /* fall back to the configured value */ }
+  return cfg.blockSec;
+}
+
+/**
  * 24h swaps across a token's pools: USD volume, buy/sell counts, and the price at the first swap in
  * the deepest pool. One log query per swap-event shape (address lists), not one per pool, because
  * a token's trading is often in small concentrated pools rather than its deepest one.
@@ -191,16 +212,18 @@ async function quoteUsd(cfg: ChainCfg, quote: Address): Promise<number | null> {
 async function swapStats(cfg: ChainCfg, pools: (Read & { qUsd: number })[], token: Address, tDec: number, usdOf: (q: Address) => number) {
   const c = logClient(cfg);
   const head = Number(await c.getBlockNumber()) - 3; // a few blocks behind the tip: nodes lag each other
-  const span = Math.ceil(86_400 / cfg.blockSec);
+  const span = Math.ceil(86_400 / (await blockSeconds(cfg)));
   let calls = 0;
   async function logsFor(addresses: Address[], event: any): Promise<any[]> {
     const out: any[] = [];
     async function range(from: number, to: number): Promise<void> {
-      if (++calls > 60) throw new Error("too many log requests");
+      if (++calls > 120) throw new Error("too many log requests");
       try { out.push(...(await c.getLogs({ address: addresses, event, fromBlock: BigInt(from), toBlock: BigInt(to) }))); }
       catch (e) { if (to - from < 200) throw e; const mid = Math.floor((from + to) / 2); await range(from, mid); await range(mid + 1, to); }
     }
-    for (let from = head - span; from <= head; from += cfg.logRange) await range(from, Math.min(head, from + cfg.logRange - 1));
+    const starts: number[] = [];
+    for (let from = head - span; from <= head; from += cfg.logRange) starts.push(from);
+    for (let i = 0; i < starts.length; i += 6) await Promise.all(starts.slice(i, i + 6).map((f) => range(f, Math.min(head, f + cfg.logRange - 1))));
     return out;
   }
   const groups: [any, typeof pools][] = [
@@ -314,7 +337,7 @@ export async function onchainMarket(address: string, chainKey = "base", opts: { 
     pair_created_at: born,
     dex: best.dex,
     pair_address: best.address,
-    pools: sized.slice(0, 8).map((p) => ({ dex: p.dex, address: p.address, quote: p.quote, liquidity_usd: Math.round(p.liq) })),
+    pools: sized.slice(0, 8).map((p) => ({ dex: p.dex, kind: p.kind, address: p.address, quote: p.quote, liquidity_usd: Math.round(p.liq), quote_reserve: p.quoteBal })),
     pairs_considered: sized.length,
     source: "onchain",
     as_of: new Date().toISOString(),

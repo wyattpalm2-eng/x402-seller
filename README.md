@@ -8,7 +8,7 @@ Your agent is about to ape into a token. One bad ape costs its whole position.
 This API answers **"is this a rug?"** in one call, with evidence:
 
 - **Composite rug score** — [GoPlus](https://gopluslabs.io) static analysis **fused with a live
-  [Honeypot.is](https://honeypot.is) buy/sell simulation** (it actually executes a simulated trade),
+  buy/sell simulation we run ourselves** (`eth_simulateV1` on a public node: it actually executes a simulated buy and sell),
   a serial-rugger check, hard honeypot gates, and a `needs_review` flag when the two engines disagree.
 - **Solana too** — dual-engine (GoPlus-Solana + [RugCheck](https://rugcheck.xyz)): mint/freeze
   authorities, holder concentration, LP burn. Different chain, different rug physics, same design.

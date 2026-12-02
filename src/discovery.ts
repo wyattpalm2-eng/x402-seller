@@ -298,7 +298,7 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/onchain/safety", price: P.safety,
-    description: "COMPOSITE rug/honeypot score: fuses GoPlus static analysis with a LIVE Honeypot.is buy/sell simulation, plus a serial-rugger check, hard-zero honeypot gates, and an agreement factor that flags when the two methods disagree. Returns ok/warning/danger + a 0-100 risk score + red/green flags + the raw simulation. More trustworthy than any single free feed. On Solana, fuses GoPlus-Solana + RugCheck (mint/freeze authorities, holder concentration, LP burn) — same dual-engine design.",
+    description: "COMPOSITE rug/honeypot score: fuses GoPlus static analysis with a LIVE buy/sell simulation we run on-chain (eth_simulateV1), plus a serial-rugger check, hard-zero honeypot gates, and an agreement factor that flags when the two methods disagree. Returns ok/warning/danger + a 0-100 risk score + red/green flags + the raw simulation. More trustworthy than any single free feed. On Solana, fuses GoPlus-Solana + RugCheck (mint/freeze authorities, holder concentration, LP burn) — same dual-engine design.",
     input: {
       address: { type: "string", required: true, example: "0x6982508145454ce325ddbe47a25d4ec3d2311933" },
       chain: { type: "string", required: false, default: "base", enum: ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] },
@@ -307,7 +307,7 @@ export const ENDPOINTS: Endpoint[] = [
       chain: "eth", token: { symbol: "PEPE" }, verdict: "ok", risk_score: 10, confidence: "high", needs_review: false,
       red_flags: ["blacklist function present"], green_flags: ["passed live buy & sell simulation", "0% simulated buy & sell tax", "source code verified", "ownership renounced"],
       simulation: { is_honeypot: false, simulated: true, buy_tax_pct: 0, sell_tax_pct: 0, risk: "low" },
-      sources: ["goplus (static)", "honeypot.is (dynamic sim)"],
+      sources: ["goplus (static)", "buy/sell simulation (eth_simulateV1)"],
     },
   },
   {

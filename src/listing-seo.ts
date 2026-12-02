@@ -130,7 +130,7 @@ const SEO: Record<string, Seo> = {
   "/holidays": ["Public holidays", ["public holidays", "holidays", "bank holidays", "calendar", "business days"]],
 
   // News, research, social
-  "/crypto-news": ["Crypto news", ["crypto news", "bitcoin news", "news feed", "headlines", "coindesk"]],
+  "/crypto-news": ["Crypto news", ["crypto news", "bitcoin news", "news feed", "headlines", "crypto headlines"]],
   "/hn-top": ["Hacker News top stories", ["hacker news", "hn", "tech news", "top stories", "ycombinator"]],
   "/arxiv-search": ["arXiv paper search", ["arxiv", "research papers", "paper search", "academic search", "preprints"]],
   "/doi": ["DOI lookup", ["doi", "citation", "paper metadata", "crossref", "reference"]],

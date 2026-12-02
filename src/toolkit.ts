@@ -1762,23 +1762,55 @@ const ALL_TOOLS: Tool[] = [
   },
   {
     path: "/crypto-news", price: "$0.001", label: "Crypto news",
-    description: "Crypto news: the latest headlines from CoinDesk, Cointelegraph, Decrypt and The Block in one list, newest first, with link, time and summary; optional keyword filter (e.g. a coin or project). $0.001, no API key.",
-    params: { q: { example: "bitcoin", pattern: /^[\s\S]{1,60}$/, description: "keyword to match in title or summary" }, limit: { default: "20", pattern: /^\d{1,2}$/, message: "limit must be 1-50" } },
-    output_example: { count: 2, items: [{ title: "Bitcoin ETFs see…", source: "CoinDesk", link: "https://www.coindesk.com/…", published: "2026-12-01T14:02:00.000Z", summary: "…" }] },
+    description: "Crypto news: the latest English-language news articles about crypto, bitcoin, ethereum, stablecoins and blockchain from thousands of outlets worldwide, newest first, each with headline, outlet, link and time; optional keyword filter (a coin, project or person). From the GDELT Project's global news index. No API key.",
+    params: { q: { example: "bitcoin", pattern: /^[\s\S]{1,60}$/, description: "keyword the article must mention" }, limit: { default: "20", pattern: /^\d{1,2}$/, message: "limit must be 1-50" } },
+    output_example: { count: 2, items: [{ title: "Bitcoin ETFs see record inflows…", outlet: "reuters.com", country: "United States", link: "https://www.reuters.com/…", published: "2026-12-01T14:00:00.000Z" }], source: "GDELT Project" },
     run: async (q) => {
-      const feeds: [string, string][] = [["CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"], ["Cointelegraph", "https://cointelegraph.com/rss"], ["Decrypt", "https://decrypt.co/feed"], ["The Block", "https://www.theblock.co/rss.xml"]];
-      const strip = (s: string | null) => (s ? s.replace(/<[^>]+>/g, " ").replace(/&[#\w]+;/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) : null);
-      const lists = await Promise.all(feeds.map(([name, url]) => cached(`news:${name}`, async () => {
-        const p = await fetchPage(url); if (!p) return [];
-        const doc: any = new DOMParser().parseFromString(p.body, "text/xml");
-        return [...doc.querySelectorAll("item")].slice(0, 40).map((n: any) => { const t = (s: string) => n.querySelector(s)?.textContent?.trim() || null; const d = Date.parse(t("pubDate") ?? "");
-          return { title: strip(t("title")), source: name, link: t("link"), published: Number.isFinite(d) ? new Date(d).toISOString() : null, summary: strip(t("description")) }; });
-      }).catch(() => [])));
-      const kw = (q.q || "").toLowerCase();
-      const items = lists.flat().filter((x: any) => x.title && (!kw || `${x.title} ${x.summary ?? ""}`.toLowerCase().includes(kw)))
-        .sort((a: any, b: any) => String(b.published).localeCompare(String(a.published))).slice(0, Math.min(50, Number(q.limit || 20)));
-      const live = lists.filter((l: any[]) => l.length).length;
-      return live ? { query: q.q ?? null, count: items.length, feeds_ok: live, items, as_of: now() } : null;
+      // The four crypto outlets' RSS feeds (CoinDesk, Cointelegraph, Decrypt, The Block) were
+      // dropped on 2026-12-02: their terms forbid commercial reuse. GDELT's datasets are "available
+      // for unlimited and unrestricted use for any academic, commercial, or governmental use" and
+      // may be redistributed with a citation (gdeltproject.org/about.html). GDELT asks for at most
+      // one request every 5 seconds, so calls are gated and cached for 10 minutes.
+      const kw = (q.q || "").trim().replace(/["()]/g, " ").replace(/\s+/g, " ").trim();
+      const limit = Math.min(50, Number(q.limit || 20));
+      const topic = "(crypto OR cryptocurrency OR bitcoin OR ethereum OR blockchain OR stablecoin)";
+      const pull = (query: string, ttlKey: string) => cached(ttlKey, async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await gdeltGate();
+          const r = await fetch(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&maxrecords=250&format=json&sort=datedesc&timespan=2d`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20_000) });
+          const t = await r.text();
+          if (r.ok && t.trim().startsWith("{")) return JSON.parse(t).articles ?? [];
+          if (r.status !== 429) throw new Error(`gdelt ${r.status}`);
+          await new Promise((res) => setTimeout(res, 6000));
+        }
+        throw new Error("gdelt busy");
+      });
+      // GDELT matches an article that mentions crypto anywhere, so keep only headlines about it.
+      const CRYPTO = /\b(crypto\w*|bitcoin|btc|ethereum|ether|eth|blockchain|stablecoins?|tokens?|tokeni[sz]\w*|defi|nfts?|web3|binance|coinbase|kraken|solana|xrp|ripple|tether|usdt|usdc|altcoins?|memecoins?|dogecoin|cardano|polygon|avalanche|chainlink|uniswap|wallets?|mining|miners?|halving|satoshi|cbdc|digital assets?|digital currenc\w*|exchange-traded|etfs?)\b/i;
+      const shape = (arts: any[]) => {
+        const seen = new Set<string>();
+        return arts.filter((x) => x?.title && x?.url && CRYPTO.test(x.title)).map((x) => {
+          const m = String(x.seendate || "").match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+          return { title: String(x.title).replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim(), outlet: x.domain ?? null, country: x.sourcecountry || null, link: x.url, published: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}.000Z` : null };
+        }).filter((x) => { const k = x.title.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+      };
+      // One broad pull serves most calls (cached), keyword calls filter it first; only a keyword that
+      // the broad pull barely covers gets its own (gated, cached) GDELT query.
+      let items = shape(await pull(`${topic} sourcelang:english`, "gdelt:crypto:all"));
+      if (kw) {
+        const k = kw.toLowerCase();
+        let hits = items.filter((x) => x.title.toLowerCase().includes(k));
+        if (hits.length < Math.min(5, limit)) {
+          const own = await pull(`${kw.includes(" ") ? `"${kw}"` : kw} ${topic} sourcelang:english`, `gdelt:crypto:${k}`).catch(() => []);
+          const extra = shape(own).filter((x) => `${x.title}`.toLowerCase().includes(k));
+          const have = new Set(hits.map((x) => x.link));
+          hits = [...hits, ...extra.filter((x) => !have.has(x.link))].sort((a, b) => String(b.published).localeCompare(String(a.published)));
+        }
+        items = hits;
+      }
+      items = items.slice(0, limit);
+      if (!items.length) return null; // nothing matched: uncharged 404, never a paid empty list
+      return { query: q.q ?? null, count: items.length, items, source: "GDELT Project (gdeltproject.org), free for commercial use with citation", as_of: now() };
     },
   },
   {
@@ -2293,6 +2325,9 @@ function feelsLike(tC: number, rh: number, windKph: number): number {
   if (tC >= 27) { const T = tC * 9 / 5 + 32; const hi = -42.379 + 2.04901523 * T + 10.14333127 * rh - 0.22475541 * T * rh - 0.00683783 * T * T - 0.05481717 * rh * rh + 0.00122874 * T * T * rh + 0.00085282 * T * rh * rh - 0.00000199 * T * T * rh * rh; return Number((((hi - 32) * 5) / 9).toFixed(1)); }
   return tC;
 }
+// GDELT asks for no more than one request every 5 seconds.
+let gdeltNext = 0;
+async function gdeltGate() { const wait = gdeltNext - Date.now(); gdeltNext = Math.max(Date.now(), gdeltNext) + 5200; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
 // arXiv asks for no more than one request every 3 seconds.
 let arxivNext = 0;
 async function arxivGate() { const wait = arxivNext - Date.now(); arxivNext = Math.max(Date.now(), arxivNext) + 3100; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
