@@ -45,7 +45,7 @@ import { accuracyPage } from "./accuracy.js";
 import { MODEL_META, CALIBRATION } from "./survival.js";
 import { startKeepalive, keepaliveStats } from "./keepalive.js";
 import { demandReport, bumpDemo } from "./demand.js";
-import { demandHistory, demandTrend, startDemandHistory, activityByDay, agentsByDay } from "./demand-history.js";
+import { demandHistory, demandTrend, startDemandHistory, activityByDay, agentsByDay, snapshotIfStale } from "./demand-history.js";
 import { recordActivity } from "./activity.js";
 import { startTruth, truthWeatherSummary, truthWeatherRaw } from "./truth.js";
 import { startTruthSignal, truthSignalSummary, truthSignalRaw } from "./truth-signal.js";
@@ -381,7 +381,7 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     try {
       if (res.statusCode === 402) recordView(req);
-      else if (res.statusCode === 200 && isPaidPath(req.path)) markBuyer(req);
+      else if (res.statusCode === 200 && req.method === "GET" && isPaidPath(req.path)) markBuyer(req); // OPTIONS gets a bare 200 "GET,HEAD"
       recordActivity(req, res, PAID);
     } catch {
       /* telemetry must never break a request */
@@ -527,7 +527,7 @@ app.get("/demand", freeRateLimit, (_req, res) => res.json(demandReport()));
 // Demand history: /demand resets on every redeploy, so the trend lives in a
 // committed JSONL instead (same durability trick as the track record).
 app.get("/demand/history", freeRateLimit, (_req, res) => res.json(demandTrend()));
-app.get("/demand/history/raw", freeRateLimit, (_req, res) => res.json({ rows: demandHistory() }));
+app.get("/demand/history/raw", freeRateLimit, (_req, res) => { snapshotIfStale(); res.json({ rows: demandHistory() }); });
 // Every request per UTC day by caller class (agent / directory / monitor / browser / self), across
 // restarts. Aggregates are public; today's agent user-agents only for the signed-in dashboard.
 app.get("/activity/daily", freeRateLimit, (req, res) =>

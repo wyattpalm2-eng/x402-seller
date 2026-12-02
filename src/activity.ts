@@ -64,10 +64,12 @@ export function classify(ua: string): Cls {
   return "agent"; // agent-client, no-user-agent, unlabelled non-browser
 }
 
-function kindOf(status: number, path: string, paidPaths: { has(path: string): boolean }): Kind {
+function kindOf(status: number, path: string, paidPaths: { has(path: string): boolean }, method = "GET"): Kind {
   if (status === 402) return "priced";
   if (status === 404) return "missing";
-  if (status === 200 && paidPaths.has(path)) return "paid";
+  // Only a GET is a sale: Express answers OPTIONS on a paid path with a bare 200 "GET,HEAD"
+  // (x402scan's scanner sent 143 of them on 2026-12-02 and they showed up as paid).
+  if (status === 200 && method === "GET" && paidPaths.has(path)) return "paid";
   if (DISCOVERY.test(path)) return "discovery";
   return "free";
 }
@@ -83,7 +85,7 @@ export function recordActivity(req: Request, res: Response, paidPaths: { has(pat
   const ip = String(req.ip || req.socket?.remoteAddress || "");
   // Behind Render's proxy every outside caller has a public IP; a private one is the platform's own
   // health check (Go-http-client hitting "/") or us, never a customer.
-  const cls = ip && isPrivateIp(ip.replace(/^::ffff:/, "")) ? "self" : classify(ua), kind = kindOf(res.statusCode, path, paidPaths), day = dayOf();
+  const cls = ip && isPrivateIp(ip.replace(/^::ffff:/, "")) ? "self" : classify(ua), kind = kindOf(res.statusCode, path, paidPaths, req.method), day = dayOf();
   let d = days.get(day);
   if (!d) {
     d = new Map(); days.set(day, d);

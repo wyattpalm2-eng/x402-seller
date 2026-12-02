@@ -88,6 +88,7 @@ function snapshot(): Snapshot {
 }
 
 function append(s: Snapshot): void {
+  lastSnapshotAt = Date.now();
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.appendFileSync(LEDGER, JSON.stringify(s) + "\n");
@@ -141,6 +142,20 @@ export function demandTrend() {
     deploys_recorded: boots.length,
     per_deploy_peak: boots,
   };
+}
+
+let lastSnapshotAt = 0;
+
+/**
+ * Write a fresh snapshot if the last one is older than `maxAgeMs`. The GitHub Action that commits
+ * this ledger fetches /demand/history/raw, which used to return only rows already written: at boot
+ * and every 30 minutes. With deploys ~20 minutes apart on 2026-12-02 no timed snapshot ever ran, so
+ * each deploy dropped every count since boot. The raw route calls this first, so "run the snapshot
+ * workflow before deploying" now really saves the live numbers.
+ */
+export function snapshotIfStale(maxAgeMs = 2 * 60_000): void {
+  if (Date.now() - lastSnapshotAt < maxAgeMs) return;
+  append(snapshot());
 }
 
 let timer: NodeJS.Timeout | null = null;
