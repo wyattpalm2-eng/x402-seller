@@ -11,7 +11,7 @@
  *   directory  indexers, probers, crawlers and listing checkers (x402scan, x402station, …).
  *   monitor    uptime and trust monitors.
  *   browser    a person: a web browser or curl/wget at a terminal (or a scraper posing as one).
- *   self       our own keep-warm pings.
+ *   self       our own keep-warm pings, and anything from a private IP (Render's health checks).
  *
  * and by what they did: priced (got a 402 quote), paid (got a paid answer), discovery (read the
  * catalog / OpenAPI / .well-known / MCP), free (any other answer), missing (404).
@@ -25,6 +25,8 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import { labelFor } from "./funnel.js";
+import web from "./ported/lib/web.cjs";
+const isPrivateIp: (ip: string) => boolean = (web as any).isPrivateIp;
 
 export const CLASSES = ["agent", "directory", "monitor", "browser", "self"] as const;
 export const KINDS = ["priced", "paid", "discovery", "free", "missing"] as const;
@@ -67,7 +69,10 @@ export function recordActivity(req: Request, res: Response, paidPaths: Set<strin
   // The dashboard's own data fetches would otherwise show up as browser traffic every refresh.
   if (/\/dashboard/.test(String(req.get?.("referer") || ""))) return;
   const ua = String(req.get?.("user-agent") || "").slice(0, 200);
-  const cls = classify(ua), kind = kindOf(res.statusCode, path, paidPaths), day = dayOf();
+  const ip = String(req.ip || req.socket?.remoteAddress || "");
+  // Behind Render's proxy every outside caller has a public IP; a private one is the platform's own
+  // health check (Go-http-client hitting "/") or us, never a customer.
+  const cls = ip && isPrivateIp(ip.replace(/^::ffff:/, "")) ? "self" : classify(ua), kind = kindOf(res.statusCode, path, paidPaths), day = dayOf();
   let d = days.get(day);
   if (!d) {
     d = new Map(); days.set(day, d);
@@ -77,7 +82,6 @@ export function recordActivity(req: Request, res: Response, paidPaths: Set<strin
   if (!c) { c = { requests: 0, visitors: new Set(), kinds: new Map() }; d.set(cls, c); }
   c.requests++;
   c.kinds.set(kind, (c.kinds.get(kind) ?? 0) + 1);
-  const ip = String(req.ip || req.socket?.remoteAddress || "");
   c.visitors.add(crypto.createHmac("sha256", SALT).update(ip).digest("base64").slice(0, 12));
   if (cls === "agent") {
     const key = ua || "(no user-agent)";
