@@ -75,10 +75,12 @@ export type SimResult = {
   simulated: boolean; is_honeypot: boolean; buy_ok: boolean; sell_ok: boolean;
   buy_tax: number | null; sell_tax: number | null; buy_gas: number | null; sell_gas: number | null;
   pool: string; dex: string; amount_in_native: number; reason: string | null; source: "simulation (eth_simulateV1)";
+  tokens_received_raw?: string; native_in?: number; native_out?: number | null;
 };
 
 /** Simulated buy and sell of `token` on its deepest native-quoted pool. null = could not simulate. */
-export async function simulateTrade(chain: string, token: string): Promise<SimResult | null> {
+/** `amountNative`: trade size in the chain's native coin (default: ~0.5% of the pool, capped). */
+export async function simulateTrade(chain: string, token: string, amountNative?: number): Promise<SimResult | null> {
   const key = dexChainKey(chain);
   const meta = key ? chainMeta(key) : null;
   const routers = key ? ROUTERS[key] : null;
@@ -92,13 +94,13 @@ export async function simulateTrade(chain: string, token: string): Promise<SimRe
     // No V2/V3/Solidly pool against the native coin: on Base, new launches are usually Uniswap V4.
     if (key !== "base") return null;
     const v4 = await findV4Pool(token).catch(() => null);
-    return v4 ? (simulateV4(token, v4).catch(() => null) as Promise<SimResult | null>) : null;
+    return v4 ? (simulateV4(token, v4, amountNative ?? 0.01).catch(() => null) as Promise<SimResult | null>) : null;
   }
 
   // Spend about 0.5% of the pool's native reserve, capped at 0.05 of the native coin (WETH/WPOL),
   // so the trade is small enough not to be distorted by slippage but large enough to show taxes.
   const reserve = Number(pool.quote_reserve) || 0;
-  const amt = Math.max(1e-6, Math.min(meta.nativeSymbol === "WPOL" ? 50 : 0.05, reserve * 0.005));
+  const amt = amountNative ?? Math.max(1e-6, Math.min(meta.nativeSymbol === "WPOL" ? 50 : 0.05, reserve * 0.005));
   const amountIn = BigInt(Math.floor(amt * 1e18));
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
   let router: Address, buyData: Hex, sellData = (bal: bigint): Hex => "0x";
@@ -148,8 +150,11 @@ export async function simulateTrade(chain: string, token: string): Promise<SimRe
   }
   const poolIn = swapAmount(sellRes.logs, pool.address, tokenIs0, "in");
   const sellTax = poolIn != null ? clampTax(1 - Number(poolIn) / Number(got)) : null;
+  // Native coin the pool paid back on the sell (the quote side of the user's swap).
+  const nativeBack = swapAmount(sellRes.logs, pool.address, !tokenIs0, "out");
   return { ...base, simulated: true, is_honeypot: sellTax != null && sellTax >= 0.9, buy_ok: true, sell_ok: true, buy_tax: buyTax, sell_tax: sellTax,
-    buy_gas: Number(buyRes.gasUsed), sell_gas: Number(sellRes.gasUsed), reason: sellTax != null && sellTax >= 0.9 ? "sell tax of 90% or more" : null };
+    buy_gas: Number(buyRes.gasUsed), sell_gas: Number(sellRes.gasUsed), reason: sellTax != null && sellTax >= 0.9 ? "sell tax of 90% or more" : null,
+    tokens_received_raw: got.toString(), native_in: amt, native_out: nativeBack != null ? Number(nativeBack) / 1e18 : null };
 }
 
 const clampTax = (x: number) => Number(Math.min(1, Math.max(0, x)).toFixed(4));

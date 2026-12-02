@@ -32,6 +32,7 @@ import { getJson, cached } from "./data.js";
 import web from "./ported/lib/web.cjs";
 import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
 import { searchTokens } from "./tokenindex.js";
+import { tradeSim } from "./tradesim.js";
 import { newsItems, refreshNews } from "./newsfeed.js";
 import wxSources from "./ported/lib/wx-sources.cjs";
 
@@ -1871,6 +1872,21 @@ const ALL_TOOLS: Tool[] = [
       items = items.slice(0, limit);
       if (!items.length) return null; // nothing matched: uncharged 404, never a paid empty list
       return { query: q.q ?? null, count: items.length, items, source: "GDELT Project (gdeltproject.org), free for commercial use with citation", as_of: now() };
+    },
+  },
+  {
+    path: "/trade-sim", price: "$0.004", label: "Trade size simulator",
+    description: "Trade size simulator: before a trading agent buys a token, simulate the actual trade at several sizes (default $100, $1k, $5k, $25k) against live pool state and get the effective price, real price impact, token buy/sell taxes and round-trip result at each size, plus the largest size that stays under 1%, 3% and 5% impact. Executes real swaps in a simulation (nothing broadcast), so concentrated liquidity, pool fees, taxes and hooks are counted, not estimated. Base, Ethereum, Arbitrum, Optimism, Polygon; Uniswap V2/V3/V4, Aerodrome, Velodrome, SushiSwap, QuickSwap. No API key.",
+    params: {
+      token: { required: true, example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", pattern: ADDR, message: "token must be a 0x… token address" },
+      chain: { default: "base", example: "base", pattern: /^(base|ethereum|eth|arbitrum|optimism|polygon)$/i, message: "chain must be base, ethereum, arbitrum, optimism or polygon" },
+      sizes: { example: "100,1000,5000,25000", pattern: /^\d{1,7}(,\d{1,7}){0,5}$/, message: "sizes must be up to 6 USD amounts, comma-separated" },
+    },
+    output_example: { token: { symbol: "AERO" }, chain: "base", mid_price_usd: 0.3997, sizes: [{ size_usd: 5000, effective_price_usd: 0.4017, price_impact_pct: 0.511, buy_tax_pct: 0, sell_tax_pct: 0, round_trip_loss_pct: 0.599 }], max_size_usd: { impact_1pct: { size_usd: 5000 }, impact_3pct: { size_usd: 25000 } } },
+    run: async (q) => {
+      const sizes = q.sizes ? q.sizes.split(",").map(Number) : undefined;
+      const r = await tradeSim((q.chain || "base").toLowerCase(), q.token, sizes);
+      return r ? { ...r, note: "Price impact includes the pool fee. Round-trip loss is what a buy followed straight away by a sell costs: fees plus token taxes (the price impact reverses on the sell)." } : null;
     },
   },
   {

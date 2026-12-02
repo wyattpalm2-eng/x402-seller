@@ -39,6 +39,7 @@ const SEO: Record<string, Seo> = {
   "/oracle-price": ["Chainlink oracle price", ["chainlink", "oracle price", "price feed", "onchain price", "data feed"]],
   "/swap-quote": ["DEX swap quote", ["swap quote", "dex quote", "token swap", "best route", "price impact"]],
   "/pool-info": ["Liquidity pool info", ["liquidity pool", "uniswap pool", "pool reserves", "tvl", "amm"]],
+  "/trade-sim": ["Trade size simulator", ["price impact", "slippage", "trade simulation", "max trade size", "liquidity depth"]],
   "/dex-search": ["DEX pair search", ["dex search", "token pairs", "dexscreener", "liquidity", "new pairs"]],
   "/onchain/token": ["Onchain token market data", ["token data", "dex price", "liquidity", "volume", "market cap"]],
   "/onchain/trending": ["Trending tokens onchain", ["trending tokens", "trending", "dex trending", "memecoins", "hot tokens"]],

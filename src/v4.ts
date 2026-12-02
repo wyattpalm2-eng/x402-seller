@@ -136,6 +136,8 @@ export async function simulateV4(token: string, key: PoolKey, amountEth = 0.01) 
   const s2 = poolSwap(sellRes.logs, key.id);
   const poolIn = s2 ? (s2.amount1 < 0n ? -s2.amount1 : s2.amount1) : null;
   const sellTax = poolIn != null ? clamp(1 - Number(poolIn) / Number(got)) : null;
+  const ethBack = s2 ? (s2.amount0 < 0n ? -s2.amount0 : s2.amount0) : null; // ETH is currency0
   return { ...base, simulated: true, is_honeypot: sellTax != null && sellTax >= 0.9, buy_ok: true, sell_ok: true, buy_tax: buyTax, sell_tax: sellTax,
-    buy_gas: Number(buyRes.gasUsed), sell_gas: Number(sellRes.gasUsed), reason: sellTax != null && sellTax >= 0.9 ? "sell tax of 90% or more" : null };
+    buy_gas: Number(buyRes.gasUsed), sell_gas: Number(sellRes.gasUsed), reason: sellTax != null && sellTax >= 0.9 ? "sell tax of 90% or more" : null,
+    tokens_received_raw: got.toString(), native_in: amountEth, native_out: ethBack != null ? Number(ethBack) / 1e18 : null };
 }
