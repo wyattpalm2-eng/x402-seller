@@ -987,15 +987,33 @@ const ALL_TOOLS: Tool[] = [
   // 100-440 paying wallets each at $0.001-$0.008. These are the same reads, on 5 chains, cheaper.
   {
     path: "/erc20-balance", price: "$0.002", label: "ERC-20 token balance",
-    description: "ERC-20 token balance: how much of any token (USDC, USDT, DAI or any address) a wallet holds, with symbol and decimals, on Base, Ethereum, Arbitrum, Optimism or Polygon. $0.002, no API key.",
-    params: { address: { required: true, example: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", pattern: ADDR, message: "address must be a 0x… wallet" }, token: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: /^(USDC|USDT|DAI|WETH|0x[a-fA-F0-9]{40})$/i, message: "token must be USDC, USDT, DAI, WETH or a 0x… token" }, chain: chainParam },
-    output_example: { address: "0xd8dA…6045", token: "USDC", balance: 81.8161, raw: "81816100", decimals: 6 },
+    description: "ERC-20 token balance: how much of a token (USDC, USDT, DAI, WETH, a symbol we index such as AERO, or any 0x contract) a wallet holds, with symbol, decimals and USD value, on Base, Ethereum, Arbitrum, Optimism or Polygon. Up to 10 tokens in one call, comma-separated. USD values: stablecoins at $1, other tokens priced from their DEX pools on-chain. No API key.",
+    params: { address: { required: true, example: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", pattern: ADDR, message: "address must be a 0x… wallet" }, token: { required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", pattern: /^[A-Za-z0-9.]{2,20}$|^0x[a-fA-F0-9]{40}$|^([A-Za-z0-9.]{2,20}|0x[a-fA-F0-9]{40})(,([A-Za-z0-9.]{2,20}|0x[a-fA-F0-9]{40})){1,9}$/, message: "token must be a symbol (USDC, USDT, DAI, WETH, AERO…) or a 0x… token, or up to 10 of them comma-separated" }, chain: chainParam },
+    output_example: { address: "0xd8dA…6045", token: "USDC", balance: 81.8161, raw: "81816100", decimals: 6, balance_usd: 81.82 },
     run: async (q) => {
       const chain = (q.chain || "base").toLowerCase(), c = CHAINS[chain].client;
-      const t = (ADDR.test(q.token) ? q.token : STABLES[chain]?.[q.token.toUpperCase()]) as Address;
-      if (!t) return null;
-      const [raw, dec, sym] = await Promise.all([c.readContract({ address: t, abi: ERC20B, functionName: "balanceOf", args: [q.address as Address] }), c.readContract({ address: t, abi: ERC20, functionName: "decimals" }).catch(() => 18), c.readContract({ address: t, abi: ERC20, functionName: "symbol" }).catch(() => null)]);
-      return { chain, address: q.address, token: sym, token_address: t, balance: Number(raw) / 10 ** Number(dec), raw: (raw as bigint).toString(), decimals: Number(dec), as_of: now() };
+      const dexKey = dexChainKey(chain === "eth" ? "ethereum" : chain);
+      const resolve = async (tok: string): Promise<Address | null> => {
+        if (ADDR.test(tok)) return tok as Address;
+        const st = STABLES[chain]?.[tok.toUpperCase()]; if (st) return st as Address;
+        const hit = dexKey ? (await searchTokens(tok, dexKey, 5)).find((e) => e.symbol.toUpperCase() === tok.toUpperCase()) : null;
+        return (hit?.address as Address) ?? null;
+      };
+      const stableSet = new Set(["USDC", "USDT", "DAI", "USDBC", "USDC.E", "PYUSD", "USDE"]);
+      const one = async (tok: string) => {
+        const t = await resolve(tok.trim()); if (!t) return null;
+        const [raw, dec, sym] = await Promise.all([c.readContract({ address: t, abi: ERC20B, functionName: "balanceOf", args: [q.address as Address] }), c.readContract({ address: t, abi: ERC20, functionName: "decimals" }).catch(() => 18), c.readContract({ address: t, abi: ERC20, functionName: "symbol" }).catch(() => null)]);
+        const balance = Number(raw) / 10 ** Number(dec);
+        let px: number | null = null;
+        if (typeof sym === "string" && stableSet.has(sym.toUpperCase())) px = 1;
+        else if (balance > 0 && dexKey) px = (await cached(`oc2:${dexKey}:${t.toLowerCase()}`, () => onchainMarket(t, dexKey!, { activity: false, age: false })).catch(() => null))?.price_usd ?? null;
+        return { token: sym, token_address: t, balance, raw: (raw as bigint).toString(), decimals: Number(dec), balance_usd: px != null ? Number((balance * px).toFixed(2)) : null };
+      };
+      const toks = q.token.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 10);
+      if (toks.length === 1) { const r = await one(toks[0]); return r ? { chain, address: q.address, ...r, as_of: now() } : null; }
+      const rows = (await Promise.all(toks.map((t) => one(t).catch(() => null)))).map((r, i) => r ?? { token: toks[i], error: "unknown token on this chain" });
+      const total = rows.reduce((s: number, r: any) => s + (r.balance_usd ?? 0), 0);
+      return { chain, address: q.address, tokens: rows, total_usd: Number(total.toFixed(2)), as_of: now() };
     },
   },
   {
