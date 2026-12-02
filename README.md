@@ -65,8 +65,8 @@ Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog
 | `GET /token/risk/:address?chain=base` | $0.01 | Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DexScreener liquidity/volume into one 0-100 score. |
 | `GET /verdict?tokenAddress=0x…&chain=base` | $0.01 | Token verdict: grade A–F + one line, from the same engine as /vet. |
 | `GET /wallet/fingerprint/:address?chain=base` | $0.01 | Composite wallet fingerprint (0-100) for any Base or Ethereum address: aggregates native balance, tx count, contract bytecode, ERC-20 token holdings, and DeFi protocol exposure (DefiLlama). |
-| `GET /weather/consensus?lat=40.71&lon=-74.01` | $0.01 | Cross-source weather consensus + agreement score (keyless: Open-Meteo + NOAA + 7Timer). |
-| `GET /wx/ag/:lat/:lon` | $0.01 | Agricultural risk metrics from Open-Meteo: 13 hourly variables synthesized into a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/low-soil-moisture flags. |
+| `GET /weather/consensus?lat=40.71&lon=-74.01` | $0.01 | Cross-source weather consensus + agreement score (keyless: MET Norway + NWS + airport METAR + DWD). |
+| `GET /wx/ag/:lat/:lon` | $0.01 | Agricultural risk metrics from MET Norway's hourly forecast: a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/high-water-demand flags, plus VPD, growing degree days and FAO-56 reference evapotranspiration. |
 | `GET /wx/storm?lat=30.26&lon=-97.74` | $0.01 | Storm risk for any coordinate: resolves NOAA/NWS active-alert GeoJSON polygons with real point-in-polygon math, blends in wind and severity, and returns one scored risk verdict. |
 | `GET /x402/recommend?q=transcribe+audio&limit=5` | $0.01 | Which x402 service should my agent use for this? |
 | `GET /briefs?symbols=BTC,ETH,SOL` | $0.005 | Up to 10 market-regime reads (risk_on / risk_off / neutral from price move, perp funding and sentiment) in ONE paid call, plus an overall verdict for the basket. |
@@ -114,7 +114,7 @@ verdict can't be rewritten after reality grades it:
 | What | Graded against | Live ledger |
 |---|---|---|
 | Rug verdicts on fresh launches | what actually happened 6h later | [/accuracy](https://x402-seller-m8nx.onrender.com/accuracy) · [/track-record](https://x402-seller-m8nx.onrender.com/track-record) |
-| `/weather/consensus` day-max forecasts (6 fixed cities, daily) | the independent ERA5 archive, 2 days later | [/truth/weather](https://x402-seller-m8nx.onrender.com/truth/weather) |
+| `/weather/consensus` day-max forecasts (6 fixed cities, daily) | observed airport (METAR) readings, 2 days later (Open-Meteo ERA5 before 2026-12-02) | [/truth/weather](https://x402-seller-m8nx.onrender.com/truth/weather) |
 | `/signal` + `/brief` market calls (2×/day) | realized spot movement, 24h later | [/truth/signal](https://x402-seller-m8nx.onrender.com/truth/signal) |
 
 If the market-call hit rate converges to ~50%, the page will say the signal has no edge —

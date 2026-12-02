@@ -27,7 +27,7 @@ wxAgRouter.get("/wx/ag/:lat/:lon", (req: Request, res: Response) => {
 export const wxAgRoutes = {
   "GET /wx/ag/:lat/:lon": {
     accepts: [{ scheme: "exact", price: PRICE_WX_AG, network: NETWORK, payTo: getReceiveAddress() }],
-    description: "Agricultural risk metrics from Open-Meteo: 13 hourly variables synthesized into a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/low-soil-moisture flags. Bots would need 8+ hourly API calls plus custom VPD/GDD/ET0 math to replicate.",
+    description: "Agricultural risk metrics from MET Norway's hourly forecast: a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/high-water-demand flags, plus VPD, growing degree days and FAO-56 reference evapotranspiration.",
     mimeType: "application/json",
   },
 };
@@ -37,7 +37,7 @@ export const wxAgCatalog = [
     route: "GET /wx/ag/:lat/:lon",
     price: PRICE_WX_AG,
     params: "",
-    desc: "Agricultural risk metrics from Open-Meteo: 13 hourly variables synthesized into a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/low-soil-moisture flags. Bots would need 8+ hourly API calls plus custom VPD/GDD/ET0 math to replicate.",
+    desc: "Agricultural risk metrics from MET Norway's hourly forecast: a computed ag-risk score 0-100 with drought/excess-precip/high-wind/high-VPD/high-water-demand flags, plus VPD, growing degree days and FAO-56 reference evapotranspiration.",
   },
 ];
 

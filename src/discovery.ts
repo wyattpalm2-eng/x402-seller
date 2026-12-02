@@ -122,9 +122,9 @@ const VERDICT_ENDPOINT: Endpoint = {
 export const ENDPOINTS: Endpoint[] = [
   {
     method: "GET", path: "/weather/consensus", price: P.weather,
-    description: "Cross-source weather consensus: blends Open-Meteo + NOAA/NWS + 7Timer into one temperature plus an agreement score (how much the models agree). Keyless — one call instead of stitching 3 free weather APIs and reconciling them yourself. First endpoint built by the autonomous crew and ported through the bridge.",
+    description: "Cross-source weather consensus: blends MET Norway's forecast, the US National Weather Service (in the US), the nearest airport's live METAR observation and Germany's DWD stations (via Bright Sky, mostly Europe) into one temperature plus an agreement score (how much the sources agree). Keyless, one call instead of stitching 4 weather sources and reconciling them yourself.",
     input: { lat: { type: "number", required: true, example: "40.71" }, lon: { type: "number", required: true, example: "-74.01" } },
-    output_example: { query: { lat: 40.71, lon: -74.01 }, consensus: { blendedTempC: 26, agreementScore: 53, sourceCount: 2, stdevC: 2.35 }, sources: [{ source: "open-meteo", tempC: 23.6 }, { source: "noaa-nws", tempC: 28.3 }, { source: "7timer", error: "timeout" }] },
+    output_example: { query: { lat: 40.71, lon: -74.01 }, consensus: { blendedTempC: 6.2, agreementScore: 42, sourceCount: 3, stdevC: 2.89 }, sources: [{ source: "met-norway", tempC: 3 }, { source: "us-nws", tempC: 10 }, { source: "metar-observation", tempC: 5.6, station: "KJRB" }, { source: "dwd-brightsky", error: "no DWD station within 50 km" }] },
   },
   {
     method: "GET", path: "/alpha/launches", price: P.alpha,
@@ -156,7 +156,7 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/wx/ag/{lat}/{lon}", price: P.agMetrics,
-    description: "AGRICULTURAL RISK METRICS for any coordinate — pulls 13 hourly variables from Open-Meteo (4 soil-moisture layers, 2 soil temperatures, ET0 reference evapotranspiration, wind and gusts, humidity, temperature) and synthesizes them into a computed 0-100 ag-risk score with explicit flags for drought, excess precipitation, high wind, high VPD and low soil moisture. Also returns derived VPD, GDD and ET0. Replicating this means 8+ hourly API calls plus the vapour-pressure-deficit and growing-degree-day math, then reconciling it into one decision. For irrigation scheduling, spray-window selection, harvest timing, crop-insurance triggers and farm-robot go/no-go.",
+    description: "AGRICULTURAL RISK METRICS for any coordinate: the next 24 hours of MET Norway's hourly forecast (temperature, humidity, wind, precipitation) turned into a computed 0-100 ag-risk score with flags for drought, excess precipitation, high wind, high VPD and high water demand. Returns derived VPD, growing degree days and FAO-56 reference evapotranspiration (Hargreaves, from the forecast high and low). Soil moisture and soil temperature are not included. For irrigation scheduling, spray-window selection, harvest timing and farm-robot go/no-go.",
     input: {
       lat: { type: "number", required: true, example: "40.71" },
       lon: { type: "number", required: true, example: "-74.00" },
@@ -692,7 +692,7 @@ discoveryRouter.get("/llms.txt", (req: Request, res: Response) => {
     "## The Truth Engine (why you can trust the numbers)",
     "Every endpoint here grades itself against reality in public, forever — hits AND misses:",
     `- rug scorer:   ${base}/track-record (human: ${base}/accuracy) — verdicts on fresh launches graded 6h later`,
-    `- weather:      ${base}/truth/weather — day-max forecasts graded vs the independent ERA5 archive`,
+    `- weather:      ${base}/truth/weather — day-max forecasts graded against observed airport (METAR) readings`,
     `- market calls: ${base}/truth/signal — /signal + /brief verdicts graded 24h later vs realized spot`,
     `- index:        ${base}/truth · all ledgers git-snapshotted (a verdict can't be rewritten after reality grades it)`,
     `Who runs this + the real books (live on-chain revenue): ${base}/company`,

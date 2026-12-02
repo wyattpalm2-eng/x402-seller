@@ -2,7 +2,7 @@
  * Its listen() is behind `require.main === module`, so importing this never opens a port.
  * Its internal x402 gate is DEAD CODE here — the real gate is global in index.ts. */
 // S-016: /wx/storm $0.04 - storm severity routing score
-// Blends NWS active alert polygons + Open-Meteo wind/gust into composite 0-100 score
+// Blends NWS active alert polygons + observed (METAR) or forecast (MET Norway) wind/gust into a 0-100 score
 // Pure keyless handler -- no API keys, free data sources only
 
 const express = require('express');
@@ -10,7 +10,7 @@ const { web } = require('./lib/web.cjs');
 
 const app = express();
 const PORT = 4024;
-const OPENMETEO_BASE = 'https://api.open-meteo.com/v1/forecast';
+const wx = require('./lib/wx-sources.cjs');
 const NWS_ALERTS = 'https://api.weather.gov/alerts/active';
 
 // --- Point-in-polygon (ray casting) for NWS polygon containment ---
@@ -77,18 +77,21 @@ async function getStormRisk(lat, lon) {
     }
   }
 
-  // 4. Fetch Open-Meteo wind/gust at location
-  var omUrl = OPENMETEO_BASE + '?latitude=' + lat + '&longitude=' + lon +
-    '&current=wind_speed_10m,wind_gusts_10m&wind_speed_unit=mph';
-  var omRes = await web(omUrl);
-  if (omRes.status !== 200) {
-    throw new Error('Open-Meteo returned ' + omRes.status);
+  // 4. Wind and gust at the location: the nearest airport's METAR observation (NOAA, public domain),
+  // else the MET Norway forecast (CC BY 4.0). Open-Meteo was dropped on 2026-12-02 (non-commercial
+  // terms). Speeds in mph.
+  var obs = await wx.metarNow(lat, lon);
+  var windSpeed = 0, windGust = 0, windSource = null;
+  if (!obs.error && obs.windKmh != null) {
+    windSpeed = obs.windKmh / 1.609; windGust = (obs.gustKmh != null ? obs.gustKmh : obs.windKmh) / 1.609;
+    windSource = 'METAR ' + obs.station + ' (' + obs.distanceKm + ' km)';
+  } else {
+    var series = await wx.metnoSeries(lat, lon);
+    var now = series && series[0];
+    if (!now || now.windKmh == null) throw new Error('no wind data from METAR or MET Norway');
+    windSpeed = now.windKmh / 1.609; windGust = (now.gustKmh != null ? now.gustKmh : now.windKmh) / 1.609;
+    windSource = 'MET Norway forecast';
   }
-  var omData;
-  try { omData = JSON.parse(omRes.body); } catch (e) { throw new Error('Failed to parse Open-Meteo response'); }
-
-  var windSpeed = (omData.current && omData.current.wind_speed_10m) || 0;
-  var windGust = (omData.current && omData.current.wind_gusts_10m) || 0;
 
   // 5. Compute composite storm risk score (0-100)
   var windScore = 0;
@@ -119,7 +122,9 @@ async function getStormRisk(lat, lon) {
     max_severity: maxSeverity,
     wind_speed_mph: Math.round(windSpeed * 10) / 10,
     wind_gust_mph: Math.round(windGust * 10) / 10,
-    alert_summary: alertSummary
+    alert_summary: alertSummary,
+    wind_source: windSource,
+    attribution: 'US National Weather Service and NOAA aviationweather.gov (public domain); MET Norway (CC BY 4.0)'
   };
 }
 

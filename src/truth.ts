@@ -8,11 +8,12 @@
  * /weather/consensus:
  *
  *   PREDICT: once per UTC day per city, call the EXACT vendored handler buyers
- *   pay for and record its day-max forecast (Open-Meteo leg) + consensus nowcast.
+ *   pay for and record its day-max forecast (MET Norway leg) + consensus nowcast.
  *   WAIT:    reality happens.
- *   GRADE:   2+ days later, fetch the OBSERVED day-max from the Open-Meteo ERA5
- *   archive (a reanalysis pipeline, independent of the forecast model run) and
- *   publish the absolute error. Hits, misses, bias — all of it.
+ *   GRADE:   2+ days later, take the OBSERVED day-max from the nearest airport's
+ *   METAR reports (real measurements, independent of the forecast) and publish
+ *   the absolute error. Hits, misses, bias — all of it. Rows before 2026-12-02
+ *   used Open-Meteo's forecast and its ERA5 archive, dropped for licence reasons.
  *
  * Same durability pattern as record.ts: append-only JSONL ledger, loaded on
  * boot, snapshotted to git by a scheduled Action → tamper-evident public
@@ -27,6 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import weatherHandler from "./ported/weather-consensus.handler.cjs";
+import wxSources from "./ported/lib/wx-sources.cjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -108,12 +110,10 @@ async function getJson(url: string): Promise<any | null> {
   } catch { return null; }
 }
 
-/** Observed day-max from the ERA5 reanalysis archive (independent of the forecast run). */
+/** Observed day-max (UTC) from the nearest airport's METAR reports: real measurements, public
+ * domain. Replaced Open-Meteo's ERA5 archive on 2026-12-02 (its free terms forbid commercial use). */
 async function observedMax(lat: number, lon: number, date: string): Promise<number | null> {
-  const j = await getJson(
-    `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max&start_date=${date}&end_date=${date}&timezone=UTC`,
-  );
-  const v = j?.daily?.temperature_2m_max?.[0];
+  const v = await wxSources.observedMaxC(lat, lon, date).catch(() => null);
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
@@ -124,7 +124,7 @@ async function predictCity(c: (typeof CITIES)[number], today: string): Promise<v
     out = await weatherHandler({ lat: String(c.lat), lon: String(c.lon) });
   } catch { return; } // upstreams down — next 3h cycle retries
   if (!out) return;
-  const om = (out.sources ?? []).find((s: any) => s?.source === "open-meteo");
+  const om = (out.sources ?? []).find((s: any) => s?.source === "met-norway");
   const predicted = om?.daily?.maxTemps?.[0];
   if (typeof predicted !== "number" || !Number.isFinite(predicted)) return; // no forecast leg → nothing gradeable
   upsert({
@@ -191,7 +191,7 @@ export function truthWeatherSummary() {
   for (const k of Object.keys(byCity)) byCity[k].mae_c = Math.round(byCity[k].mae_c * 100) / 100;
   return {
     doctrine:
-      "Every endpoint we sell grades itself against reality in public. This is /weather/consensus's ledger: each UTC day we record the EXACT paid handler's day-max forecast for 6 fixed cities, then grade it 2+ days later against the ERA5 reanalysis archive (an independent pipeline). Hits, misses, bias — shown, not claimed.",
+      "Every endpoint we sell grades itself against reality in public. This is /weather/consensus's ledger: each UTC day we record the EXACT paid handler's day-max forecast for 6 fixed cities, then grade it 2+ days later against the day's observed maximum at the nearest airport (METAR). Before 2026-12-02 the forecast came from Open-Meteo and was graded against its ERA5 archive. Hits, misses, bias — shown, not claimed.",
     endpoint: "GET /weather/consensus",
     predictions_recorded: rows.length,
     graded: graded.length,
@@ -204,8 +204,8 @@ export function truthWeatherSummary() {
       actual_max_c: r.actual_max_c ?? null, abs_err_c: r.abs_err_c ?? null, graded: r.graded,
     })),
     method: {
-      predict: "vendored paid handler, Open-Meteo forecast leg, day-max, 1/city/day (6 cities, fixed forever)",
-      grade: `ERA5 archive day-max, ${GRADE_LAG_DAYS}-day lag`,
+      predict: "vendored paid handler, MET Norway forecast leg, day-max, 1/city/day (6 cities, fixed forever); Open-Meteo leg before 2026-12-02",
+      grade: `observed day-max at the nearest airport (METAR), ${GRADE_LAG_DAYS}-day lag; ERA5 archive before 2026-12-02`,
       durability: "append-only JSONL, git-snapshotted (tamper-evident), survives redeploys",
     },
     as_of: new Date().toISOString(),

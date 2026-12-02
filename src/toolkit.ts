@@ -1232,43 +1232,56 @@ const ALL_TOOLS: Tool[] = [
   },
   {
     path: "/geocode", price: "$0.001", label: "Geocode an address",
-    description: "Geocode: turn an address, city or landmark into latitude/longitude with the full place name and type. OpenStreetMap (Nominatim/Photon) first, then the US Census geocoder for US street addresses, then a GeoNames city match. $0.001, no API key.",
+    description: "Geocode: turn an address, city or landmark into latitude/longitude with the full place name and type. Checks several open sources and says which one answered: the US Census geocoder for US street addresses, OpenStreetMap (via Photon) and Wikidata for places and landmarks worldwide, and a GeoNames city table. $0.001, no API key.",
     params: { q: { required: true, example: "1600 Pennsylvania Ave, Washington DC", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" } },
-    output_example: { query: "1600 Pennsylvania Ave…", results: [{ name: "White House, 1600, Pennsylvania Avenue Northwest…", lat: 38.8977, lon: -77.0366, type: "attraction" }] },
+    output_example: { query: "1600 Pennsylvania Ave…", results: [{ name: "1600 PENNSYLVANIA AVE NW, WASHINGTON, DC, 20500", lat: 38.898754, lon: -77.036545, type: "address", source: "us-census" }], sources_checked: ["us-census", "photon-osm", "wikidata"] },
     run: async (q) => {
-      let j: any = await nominatim(`search?q=${encodeURIComponent(q.q)}&format=jsonv2&limit=3&addressdetails=0`);
-      if (!Array.isArray(j) || !j.length) j = await photon(`api/?q=${encodeURIComponent(q.q)}&limit=3`);
-      if (!Array.isArray(j) || !j.length) {
-        const us = await censusGeocode(q.q);
-        if (us.length) return { query: q.q, precision: "street", results: us, attribution: "US Census Bureau geocoder (public domain)", as_of: now() };
+      // Nominatim's usage policy forbids reselling its results, so it is not used. Every source here
+      // allows commercial reuse: Census (public domain), OSM data via Photon (ODbL, attribution),
+      // Wikidata (CC0), GeoNames (CC BY 4.0).
+      const [us, osm, wd] = await Promise.all([censusGeocode(q.q), photon(`api/?q=${encodeURIComponent(q.q)}&limit=3`), wikidataGeocode(q.q)]);
+      // Order: a Census street match, then Wikidata's best match (it ranks by notability, so "Eiffel
+      // Tower" is the one in Paris), then OpenStreetMap hits, then the rest of Wikidata.
+      const wdr = wd.map((r) => ({ ...r, source: "wikidata" }));
+      const results = [
+        ...us.map((r) => ({ ...r, source: "us-census" })),
+        ...wdr.slice(0, 1),
+        ...(osm ?? []).filter((r: any) => Number.isFinite(r.lat)).map((r: any) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), type: r.type, category: r.category, source: "photon-osm" })),
+        ...wdr.slice(1),
+      ];
+      const checked = ["us-census", "photon-osm", "wikidata"];
+      if (!results.length) {
         const parts = q.q.split(",");
         let c = null as ReturnType<typeof cityLookup>;
         for (let i = 0; i < parts.length && !c; i++) c = cityLookup(parts.slice(i).join(","));
         // "Washington DC" or "Austin TX": a trailing state code without a comma
         if (!c) { const m = q.q.trim().match(/^(.*?)[\s,]+([A-Za-z]{2})$/); if (m) { const tail = m[1].split(","); for (let i = 0; i < tail.length && !c; i++) c = cityLookup(`${tail.slice(i).join(",")},${m[2]}`); } }
         if (!c) return null;
-        return { query: q.q, precision: "city", results: [{ name: c.name, lat: c.lat, lon: c.lon, type: "city", population: c.population }],
-          note: "Street-level geocoding was unavailable, so this is the matching city (cities with 15,000+ people).", attribution: "GeoNames, CC BY 4.0", as_of: now() };
+        return { query: q.q, precision: "city", results: [{ name: c.name, lat: c.lat, lon: c.lon, type: "city", population: c.population, source: "geonames" }], sources_checked: [...checked, "geonames"],
+          note: "No street or landmark match, so this is the matching city (cities with 15,000+ people).", attribution: "GeoNames, CC BY 4.0", as_of: now() };
       }
-      return { query: q.q, results: j.map((r: any) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), type: r.type, category: r.category, importance: r.importance })), attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
+      return { query: q.q, results: results.slice(0, 6), sources_checked: checked,
+        attribution: "US Census Bureau (public domain); © OpenStreetMap contributors, ODbL 1.0 (via Photon); Wikidata (CC0)", as_of: now() };
     },
   },
   {
     path: "/reverse-geocode", price: "$0.001", label: "Reverse geocode",
-    description: "Reverse geocode: the street address, city, region, postcode and country for any latitude/longitude, from OpenStreetMap (Nominatim). $0.001, no API key.",
+    description: "Reverse geocode: the street address, city, region, postcode and country for any latitude/longitude, plus the nearest named landmark. Combines OpenStreetMap (via Photon), the US Census Bureau (state, county and city in the US), Wikidata landmarks and a GeoNames nearest-city table. $0.001, no API key.",
     params: { lat: { required: true, example: "48.8584", pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { required: true, example: "2.2945", pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" } },
-    output_example: { name: "Tour Eiffel, 5, Avenue Anatole France…", city: "Paris", country: "France", country_code: "fr", postcode: "75007" },
+    output_example: { name: "Eiffel Tower, Avenue Gustave Eiffel, Paris, Île-de-France, 75007, France", road: "Avenue Gustave Eiffel", city: "Paris", country: "France", country_code: "fr", postcode: "75007", nearest_landmark: { name: "Eiffel Tower", distance_km: 0.01 }, sources: ["photon-osm", "wikidata", "geonames"] },
     run: async (q) => {
-      let j: any = await nominatim(`reverse?lat=${q.lat}&lon=${q.lon}&format=jsonv2&addressdetails=1`);
-      if (!j || j.error) { const p = await photon(`reverse?lat=${q.lat}&lon=${q.lon}`); j = p?.[0] ?? null; }
-      if (!j) {
-        const c = nearestCity(Number(q.lat), Number(q.lon)); if (!c) return null;
-        return { lat: Number(q.lat), lon: Number(q.lon), precision: "nearest city", name: `${c.name}, ${c.region}, ${c.country}`, city: c.name, region: c.region, country_code: c.country.toLowerCase(),
-          distance_km: c.distance_km, note: "Street-level reverse geocoding was unavailable, so this is the nearest city with 15,000+ people.", attribution: "GeoNames, CC BY 4.0", as_of: now() };
-      }
-      const a = j.address ?? {};
-      return { lat: Number(q.lat), lon: Number(q.lon), name: j.display_name, road: a.road ?? null, house_number: a.house_number ?? null, city: a.city ?? a.town ?? a.village ?? null,
-        region: a.state ?? null, postcode: a.postcode ?? null, country: a.country ?? null, country_code: a.country_code ?? null, attribution: "Data © OpenStreetMap contributors, ODbL 1.0", as_of: now() };
+      const lat = Number(q.lat), lon = Number(q.lon);
+      const [p, us, lm] = await Promise.all([photon(`reverse?lat=${lat}&lon=${lon}`).then((r) => r?.[0] ?? null), censusReverse(lat, lon), wikidataNearby(lat, lon)]);
+      const c = nearestCity(lat, lon);
+      if (!p && !us && !lm && !c) return null;
+      const a = p?.address ?? {};
+      const sources = [p && "photon-osm", us && "us-census", lm && "wikidata", c && "geonames"].filter(Boolean);
+      return { lat, lon, name: p?.display_name ?? (us ? [us.city, us.county, us.state].filter(Boolean).join(", ") : lm && lm.distance_km < 1 ? lm.name : c && c.distance_km < 25 ? `${c.name}, ${c.region}, ${c.country}` : lm?.name ?? (c ? `near ${c.name}, ${c.country}` : null)),
+        road: a.road ?? null, house_number: a.house_number ?? null, city: a.city ?? us?.city ?? (c && c.distance_km < 25 ? c.name : null), county: us?.county ?? null,
+        region: a.state ?? us?.state ?? c?.region ?? null, postcode: a.postcode ?? null, country: a.country ?? (us ? "United States" : null),
+        country_code: a.country_code ?? (us ? "us" : c ? c.country.toLowerCase() : null),
+        nearest_landmark: lm, nearest_city: c ? { name: c.name, distance_km: c.distance_km, population: c.population } : null, sources,
+        attribution: "© OpenStreetMap contributors, ODbL 1.0 (via Photon); US Census Bureau (public domain); Wikidata (CC0); GeoNames (CC BY 4.0)", as_of: now() };
     },
   },
   {
@@ -2225,22 +2238,38 @@ async function metno(lat: number, lon: number): Promise<any> {
     return r.json();
   }).catch(() => null);
 }
-// Nominatim's usage policy: at most 1 request per second, identify yourself, cache results.
-let nomChain: Promise<unknown> = Promise.resolve();
-const nomCache = new Map<string, { at: number; v: any }>();
-async function nominatim(path: string): Promise<any> {
-  const hit = nomCache.get(path); if (hit && Date.now() - hit.at < 7 * 86_400_000) return hit.v;
-  const run = nomChain.then(async () => {
-    const r = await fetch(`https://nominatim.openstreetmap.org/${path}`, { headers: { "user-agent": UA, "accept-language": "en" }, signal: AbortSignal.timeout(12_000) });
-    await new Promise((res) => setTimeout(res, 1100));
-    return r.ok ? r.json() : null;
-  });
-  nomChain = run.catch(() => null);
-  const v = await run.catch(() => null);
-  if (v) { nomCache.set(path, { at: Date.now(), v }); if (nomCache.size > 5000) nomCache.delete(nomCache.keys().next().value as string); }
-  return v;
+// Wikidata (CC0): places and landmarks worldwide by name, and the nearest named thing to a point.
+async function wikidataGeocode(text: string): Promise<{ name: string; lat: number; lon: number; type: string }[]> {
+  return cached(`wd-geo:${text.toLowerCase()}`, async () => {
+    const api = "https://www.wikidata.org/w/api.php?format=json&origin=*";
+    const s: any = await (await fetch(`${api}&action=wbsearchentities&type=item&language=en&limit=5&search=${encodeURIComponent(text.split(",")[0].trim())}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(8_000) })).json();
+    const ids = (s?.search ?? []).map((x: any) => x.id).slice(0, 5);
+    if (!ids.length) return [];
+    const e: any = await (await fetch(`${api}&action=wbgetentities&props=claims|labels|descriptions&languages=en&ids=${ids.join("|")}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(8_000) })).json();
+    return ids.map((id: string) => e?.entities?.[id]).filter((x: any) => x?.claims?.P625?.[0]?.mainsnak?.datavalue?.value).map((x: any) => {
+      const v = x.claims.P625[0].mainsnak.datavalue.value;
+      return { name: [x.labels?.en?.value, x.descriptions?.en?.value].filter(Boolean).join(" — "), lat: Number(v.latitude.toFixed(6)), lon: Number(v.longitude.toFixed(6)), type: "place", wikidata: x.id };
+    }).slice(0, 3);
+  }).catch(() => []);
 }
-// Photon (komoot, OpenStreetMap data): the fallback when Nominatim refuses a shared hosting IP.
+async function wikidataNearby(lat: number, lon: number): Promise<{ name: string; distance_km: number; wikidata: string } | null> {
+  const query = `SELECT ?item ?itemLabel ?dist WHERE { SERVICE wikibase:around { ?item wdt:P625 ?loc . bd:serviceParam wikibase:center "Point(${lon} ${lat})"^^geo:wktLiteral . bd:serviceParam wikibase:radius "2" . bd:serviceParam wikibase:distance ?dist } SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } ORDER BY ?dist LIMIT 1`;
+  try {
+    const r = await fetch(`https://query.wikidata.org/sparql?query=${encodeURIComponent(query)}`, { headers: { "user-agent": UA, accept: "application/sparql-results+json" }, signal: AbortSignal.timeout(8_000) });
+    const b = (await r.json() as any)?.results?.bindings?.[0];
+    return b ? { name: b.itemLabel.value, distance_km: Number(Number(b.dist.value).toFixed(3)), wikidata: String(b.item.value).split("/").pop()! } : null;
+  } catch { return null; }
+}
+/** US state, county and city for a coordinate (Census Bureau, public domain); null outside the US. */
+async function censusReverse(lat: number, lon: number): Promise<{ state: string; county: string | null; city: string | null } | null> {
+  try {
+    const r = await fetch(`https://geocoding.geo.census.gov/geocoder/geographies/coordinates?x=${lon}&y=${lat}&benchmark=Public_AR_Current&vintage=Current_Current&format=json`, { signal: AbortSignal.timeout(10_000) });
+    const g: any = (await r.json() as any)?.result?.geographies;
+    const st = g?.States?.[0]?.NAME; if (!st) return null;
+    return { state: st, county: g?.Counties?.[0]?.NAME ?? null, city: g?.["Incorporated Places"]?.[0]?.NAME?.replace(/ (city|town|village|CDP)$/i, "") ?? null };
+  } catch { return null; }
+}
+// Photon (komoot): OpenStreetMap data (ODbL). Its public instance asks only for fair use.
 async function photon(path: string): Promise<any[] | null> {
   const r = await fetch(`https://photon.komoot.io/${path}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   if (!r?.ok) return null;
@@ -2254,10 +2283,10 @@ async function placeFor(q: Record<string, string>): Promise<{ lat: number; lon: 
   if (!q.city) return null;
   const off = cityLookup(q.city);
   if (off) return { lat: off.lat, lon: off.lon, name: off.name, source: "GeoNames (CC BY 4.0)" };
-  const j: any = await nominatim(`search?q=${encodeURIComponent(q.city)}&format=jsonv2&limit=1`);
-  if (Array.isArray(j) && j[0]) return { lat: Number(j[0].lat), lon: Number(j[0].lon), name: j[0].display_name, source: "OpenStreetMap Nominatim (ODbL)" };
   const p = await photon(`api/?q=${encodeURIComponent(q.city)}&limit=1`);
-  return p?.[0] ? { lat: Number(p[0].lat), lon: Number(p[0].lon), name: p[0].display_name, source: "OpenStreetMap via Photon (ODbL)" } : null;
+  if (p?.[0] && Number.isFinite(Number(p[0].lat))) return { lat: Number(p[0].lat), lon: Number(p[0].lon), name: p[0].display_name, source: "OpenStreetMap via Photon (ODbL)" };
+  const w = (await wikidataGeocode(q.city))[0];
+  return w ? { lat: w.lat, lon: w.lon, name: w.name, source: "Wikidata (CC0)" } : null;
 }
 function feelsLike(tC: number, rh: number, windKph: number): number {
   if (tC <= 10 && windKph > 4.8) return Number((13.12 + 0.6215 * tC - 11.37 * windKph ** 0.16 + 0.3965 * tC * windKph ** 0.16).toFixed(1));

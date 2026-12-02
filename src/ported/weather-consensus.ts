@@ -1,7 +1,7 @@
 /**
  * /weather/consensus — the first crew-built endpoint ported through the bridge (S-006).
  *
- * Cross-source weather consensus (Open-Meteo + NOAA/NWS + 7Timer), keyless. The handler
+ * Cross-source weather consensus (MET Norway + NWS + airport METAR + DWD), keyless. The handler
  * is the crew's PROVEN logic, vendored verbatim as a .cjs; the real x402 gate is GLOBAL
  * in index.ts, so this file is just the route wiring. The charge contract lives in the
  * handler via serve(): a result object charges (200), null is an uncharged 404, a throw
@@ -44,7 +44,7 @@ export const weatherRoutes = {
   "GET /weather/consensus": {
     accepts: [{ scheme: "exact", price: PRICE_WEATHER, network: NETWORK, payTo: getReceiveAddress() }],
     description:
-      "Cross-source weather consensus (Open-Meteo + NOAA + 7Timer): blended temperature + an agreement score in one keyless call",
+      "Cross-source weather consensus (MET Norway + NWS + airport METAR + DWD): blended temperature + an agreement score in one keyless call",
     mimeType: "application/json",
   },
 };
@@ -54,7 +54,7 @@ export const weatherCatalog = [
     route: "GET /weather/consensus",
     price: PRICE_WEATHER,
     params: "?lat=40.71&lon=-74.01",
-    desc: "Cross-source weather consensus + agreement score (keyless: Open-Meteo + NOAA + 7Timer). One call instead of stitching 3 free weather APIs.",
+    desc: "Cross-source weather consensus + agreement score (keyless: MET Norway + NWS + airport METAR + DWD). One call instead of stitching 4 weather sources.",
   },
 ];
 

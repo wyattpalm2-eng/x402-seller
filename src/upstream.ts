@@ -23,12 +23,12 @@ type Probe = { name: string; url: string; feeds: string };
 // One cheap, representative call per upstream. Chosen to be the same endpoint family the paid
 // handlers use, so a quota block shows up here before a customer finds it.
 const PROBES: Probe[] = [
-  { name: "open-meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m", feeds: "/weather/consensus, /wx/ag, /wx/storm" },
+  { name: "metar", url: "https://aviationweather.gov/api/data/metar?ids=KJFK&format=json", feeds: "/weather/consensus, /wx/storm, truth grading" },
   { name: "dexscreener", url: "https://api.dexscreener.com/latest/dex/tokens/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", feeds: "/vet, /screen, /token/risk, /onchain/token" },
   { name: "coingecko", url: "https://api.coingecko.com/api/v3/ping", feeds: "/price, /markets" },
-  { name: "nominatim", url: "https://nominatim.openstreetmap.org/search?q=Austin&format=jsonv2&limit=1", feeds: "/geocode, /reverse-geocode, /weather-now, /weather-forecast (city)" },
-  { name: "photon", url: "https://photon.komoot.io/api/?q=Austin&limit=1", feeds: "geocoding fallback" },
-  { name: "met-norway", url: "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=30.27&lon=-97.74", feeds: "/weather-now, /weather-forecast" },
+  { name: "wikidata", url: "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Austin&language=en&type=item&limit=1&format=json", feeds: "/geocode, /reverse-geocode, city lookup" },
+  { name: "photon", url: "https://photon.komoot.io/api/?q=Austin&limit=1", feeds: "/geocode, /reverse-geocode, city lookup" },
+  { name: "met-norway", url: "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=30.27&lon=-97.74", feeds: "/weather-now, /weather-forecast, /weather/consensus, /wx/ag" },
   { name: "mempool.space", url: "https://mempool.space/api/blocks/tip/height", feeds: "/bitcoin-* (falls back to blockstream.info)" },
 ];
 
