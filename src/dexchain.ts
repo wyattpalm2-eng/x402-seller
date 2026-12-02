@@ -84,6 +84,10 @@ const CHAINS: Record<string, ChainCfg> = {
   },
 };
 export const DEX_CHAINS = Object.keys(CHAINS);
+/** USD price of a quote asset (WETH, WPOL, stables) on a chain, read on-chain. */
+export async function quotePriceUsd(chainKey: string, asset: string): Promise<number | null> {
+  const cfg = CHAINS[chainKey]; return cfg ? quoteUsd(cfg, asset as Address).catch(() => null) : null;
+}
 /** Wrapped native coin and RPC endpoints for a chain (used by the honeypot simulator). */
 export function chainMeta(key: string): { native: Address; nativeSymbol: string; rpcs: string[] } | null {
   const c = CHAINS[key]; return c ? { native: c.native, nativeSymbol: c.nativeSymbol, rpcs: c.rpcs } : null;
@@ -173,19 +177,35 @@ async function readPool(cfg: ChainCfg, token: Address, tDec: number, p: Pool): P
 
 /** USD price of each quote asset, read from that asset's deepest stablecoin pool on the same chain. */
 const quoteUsdCache = new Map<string, { at: number; v: number }>();
+const quoteUsdInflight = new Map<string, Promise<number | null>>();
+/**
+ * Concurrent callers share one read, and if a fresh read fails the last good price (up to an hour
+ * old) is used: when this returned null, every pool quoted in that asset was silently dropped, so a
+ * token's WETH pools vanished and its liquidity read as a few thousand dollars instead of millions.
+ */
 async function quoteUsd(cfg: ChainCfg, quote: Address): Promise<number | null> {
   if (cfg.stables.some((s) => lc(s) === lc(quote))) return 1;
   const k = `${cfg.key}:${lc(quote)}`;
   const hit = quoteUsdCache.get(k);
   if (hit && Date.now() - hit.at < 60_000) return hit.v;
-  const dec = await decimalsOf(cfg, quote);
-  const stableCfg = { ...cfg, quotes: cfg.stables };
-  const pools = await findPools(stableCfg, quote);
-  const reads = (await Promise.allSettled(pools.map((p) => readPool(stableCfg, quote, dec, p)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  const best = reads.filter((r) => r.priceInQuote && r.quoteBal > 10_000).sort((a, b) => b.quoteBal - a.quoteBal)[0];
-  if (!best?.priceInQuote) return null;
-  quoteUsdCache.set(k, { at: Date.now(), v: best.priceInQuote });
-  return best.priceInQuote;
+  let p = quoteUsdInflight.get(k);
+  if (!p) {
+    p = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const dec = await decimalsOf(cfg, quote);
+          const stableCfg = { ...cfg, quotes: cfg.stables };
+          const pools = await findPools(stableCfg, quote);
+          const reads = (await Promise.allSettled(pools.map((pl) => readPool(stableCfg, quote, dec, pl)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+          const best = reads.filter((r) => r.priceInQuote && r.quoteBal > 10_000).sort((a, b) => b.quoteBal - a.quoteBal)[0];
+          if (best?.priceInQuote) { quoteUsdCache.set(k, { at: Date.now(), v: best.priceInQuote }); return best.priceInQuote; }
+        } catch { /* retry once */ }
+      }
+      return hit && Date.now() - hit.at < 3600_000 ? hit.v : null;
+    })().finally(() => quoteUsdInflight.delete(k));
+    quoteUsdInflight.set(k, p);
+  }
+  return p;
 }
 
 /**

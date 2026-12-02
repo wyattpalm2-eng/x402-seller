@@ -17,6 +17,7 @@ import { recordSale, priceToUsd } from "./stats.js";
 import { price } from "./prices.js";
 import { onchainMarket, dexChainKey } from "./dexchain.js";
 import { newBasePools } from "./onchainlaunches.js";
+import { trendingBaseCached } from "./trending.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 
@@ -170,8 +171,13 @@ async function poolsFeed(chainKey: string, kind: "trending_pools" | "new_pools")
   const ci = chainInfo(chainKey)!; // validated upstream
   // New Base pools come from the DEX factories on-chain first (src/onchainlaunches.ts): pool
   // creation is public chain data, while GeckoTerminal's terms (CoinGecko API terms) forbid
-  // redistribution. Other chains and the trending feed still use GeckoTerminal.
+  // redistribution. Other chains still use GeckoTerminal.
   const onchainFirst = kind === "new_pools" && ci.key === "base";
+  // Trending on Base is measured from the swaps themselves (src/trending.ts).
+  if (kind === "trending_pools" && ci.key === "base") {
+    const t = await trendingBaseCached().catch(() => null);
+    if (t?.count) return t;
+  }
   let j: any;
   try {
     if (onchainFirst) throw new Error("on-chain first");
@@ -282,7 +288,7 @@ function accept(price: string, description: string) {
 
 export const cryptoRoutes = {
   "GET /onchain/token": accept(PRICE_TOKEN, "DEX token data for any token address or name: price, liquidity, 24h volume, 24h change, FDV and market cap from the deepest pool. Base, Ethereum, Solana and more. For trading bots, $0.003, no API key."),
-  "GET /onchain/trending": accept(PRICE_TRENDING, "Trending tokens and hot DEX pools right now on Base, Ethereum, Solana and other chains: price, liquidity, volume and 24h change for each. Memecoin and new token discovery for trading bots. $0.003, no API key."),
+  "GET /onchain/trending": accept(PRICE_TRENDING, "Trending tokens and hot DEX pools right now. On Base: the most-traded tokens of the last 10 minutes, counted from on-chain swaps on Uniswap and Aerodrome, with price, pool liquidity and FDV (pools under $10k liquidity left out as likely wash trading; copycat symbols flagged). On Ethereum, Solana and other chains: trending pools with price, liquidity, volume and 24h change. For trading bots and memecoin discovery. No API key."),
   "GET /onchain/new": accept(PRICE_NEW, "New token launches: newly created DEX pools on Base, Solana and other chains with price, liquidity and age, for sniper and launch-hunting bots. Pair with /verdict for a rug check. $0.003, no API key."),
   "GET /onchain/defi": accept(PRICE_DEFI, "Chain TVL + top DeFi protocols"),
 };
