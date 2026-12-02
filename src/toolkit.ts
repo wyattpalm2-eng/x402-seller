@@ -32,7 +32,7 @@ import { getJson, cached } from "./data.js";
 import web from "./ported/lib/web.cjs";
 import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
 import { searchTokens } from "./tokenindex.js";
-import { newsItems } from "./newsfeed.js";
+import { newsItems, refreshNews } from "./newsfeed.js";
 import wxSources from "./ported/lib/wx-sources.cjs";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
@@ -1767,9 +1767,18 @@ const ALL_TOOLS: Tool[] = [
     output_example: { rates: [{ country: "US", central_bank: "US Federal Reserve System", rate_pct: 3.875, as_of: "2026-11-24" }], source: "BIS" },
     run: async (q) => {
       const want = (q.countries || "US,XM,GB,JP,CN,CA,AU,CH,IN,BR,KR,MX,ZA,SE,NO,NZ,TR,RU,ID,SA").toUpperCase().replace(/,/g, "+");
-      const r = await fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.${want}?lastNObservations=1&format=csv`, { signal: AbortSignal.timeout(15_000) });
-      if (!r.ok) return null;
-      const rows = parseCsv(await r.text()); const head = rows[0]; const ix = (k: string) => head.indexOf(k);
+      // Cached (and served from the last good copy if BIS refuses us), with one retry: the self-test
+      // saw BIS give no answer from Render on 2026-12-02.
+      const text: string | null = await cached(`bis:cbpol:${want}`, async () => {
+        for (let i = 0; i < 2; i++) {
+          const r = await fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.${want}?lastNObservations=1&format=csv`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+          if (r?.ok) return r.text();
+          await new Promise((res) => setTimeout(res, 1500));
+        }
+        throw new Error("bis unavailable");
+      }).catch(() => null);
+      if (!text) return null;
+      const rows = parseCsv(text); const head = rows[0]; const ix = (k: string) => head.indexOf(k);
       const out = rows.slice(1).filter((x) => x.length > 5).map((x) => ({ country: x[ix("REF_AREA")], central_bank: x[ix("SOURCE_REF")], rate_pct: Number(x[ix("OBS_VALUE")]), as_of: x[ix("TIME_PERIOD")] }))
         .filter((x) => Number.isFinite(x.rate_pct)).sort((a, b) => a.country.localeCompare(b.country));
       return out.length ? { rates: out, source: "Bank for International Settlements (BIS), central bank policy rates", as_of: now() } : null;
@@ -1838,10 +1847,16 @@ const ALL_TOOLS: Tool[] = [
       // never waited on for more than 8 s) and the raw 15-minute GKG stream kept in memory
       // (src/newsfeed.ts).
       const capped = <T,>(p: Promise<T>, ms: number, dflt: T) => Promise.race([p.catch(() => dflt), new Promise<T>((r) => setTimeout(() => r(dflt), ms))]);
+      const feed = newsItems().length ? null : refreshNews(true); // cold start: fill the raw-file feed in parallel
       const doc = shape(await capped(pull(`${topic} sourcelang:english`, "gdelt:crypto:all"), 8000, [] as any[]));
       const byLink = new Map<string, any>(), byTitle = new Set<string>();
       for (const x of [...doc, ...newsItems()]) { const t = x.title.toLowerCase(); if (byLink.has(x.link) || byTitle.has(t)) continue; byLink.set(x.link, x); byTitle.add(t); }
       let items = [...byLink.values()].sort((a, b) => String(b.published).localeCompare(String(a.published)));
+      if (!items.length) {
+        // Cold start: neither path has anything yet. Wait (up to 12 s) for the raw-file feed.
+        await capped(feed ?? refreshNews(true), 6_000, undefined);
+        items = newsItems();
+      }
       if (kw) {
         const k = kw.toLowerCase();
         let hits = items.filter((x) => x.title.toLowerCase().includes(k));

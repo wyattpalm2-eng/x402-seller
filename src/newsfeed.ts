@@ -66,9 +66,15 @@ function prune() {
 const fileUrl = (d: Date) => `https://data.gdeltproject.org/gdeltv2/${d.toISOString().replace(/[-:T]/g, "").slice(0, 12)}00.gkg.csv.zip`;
 
 /** Read the newest file (and, on the first run, the 2 hours before it). */
-export async function refreshNews(): Promise<void> {
-  if (Date.now() - lastRun < 60_000) return;
+let running: Promise<void> | null = null;
+export function refreshNews(force = false): Promise<void> {
+  if (running) return running;
+  if (!force && Date.now() - lastRun < 60_000) return Promise.resolve();
   lastRun = Date.now();
+  running = refreshOnce().finally(() => { running = null; });
+  return running;
+}
+async function refreshOnce(): Promise<void> {
   const txt = await (await fetch("https://data.gdeltproject.org/gdeltv2/lastupdate.txt", { signal: AbortSignal.timeout(20_000) })).text();
   const latest = txt.split("\n").map((l) => l.trim().split(" ")[2]).find((u) => u?.endsWith(".gkg.csv.zip"));
   if (!latest) throw new Error("no gkg file listed");
@@ -80,7 +86,9 @@ export async function refreshNews(): Promise<void> {
       for (let i = 1; i <= 8; i++) urls.push(fileUrl(new Date(t - i * 15 * 60_000)));
     }
   }
-  for (const u of urls) await ingest(u).catch(() => 0);
+  // Newest file first (answers a cold call fastest), then the backfill three at a time.
+  await ingest(urls[0]).catch(() => 0);
+  for (let i = 1; i < urls.length; i += 3) await Promise.all(urls.slice(i, i + 3).map((u) => ingest(u).catch(() => 0)));
   prune();
 }
 
@@ -92,6 +100,6 @@ export function newsItems(): NewsItem[] {
 }
 
 if (process.env.NODE_ENV !== "test") {
-  setTimeout(() => void refreshNews().catch(() => {}), 20_000).unref?.();
+  setTimeout(() => void refreshNews().catch(() => {}), 5_000).unref?.();
   setInterval(() => void refreshNews().catch(() => {}), 15 * 60_000).unref?.();
 }
