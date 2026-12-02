@@ -84,6 +84,11 @@ const CHAINS: Record<string, ChainCfg> = {
   },
 };
 export const DEX_CHAINS = Object.keys(CHAINS);
+/** Current gas price on a chain, in wei (read from its public node). */
+export async function gasPriceWei(chainKey: string): Promise<bigint | null> {
+  const cfg = CHAINS[chainKey]; if (!cfg) return null;
+  return client(cfg).getGasPrice().catch(() => null);
+}
 /** USD price of a quote asset (WETH, WPOL, stables) on a chain, read on-chain. */
 export async function quotePriceUsd(chainKey: string, asset: string): Promise<number | null> {
   const cfg = CHAINS[chainKey]; return cfg ? quoteUsd(cfg, asset as Address).catch(() => null) : null;
@@ -355,8 +360,10 @@ export async function onchainMarket(address: string, chainKey = "base", opts: { 
     token: { symbol, name, address, decimals },
     quote: best.quote === cfg.native ? cfg.nativeSymbol : (await c.readContract({ address: best.quote, abi: erc20, functionName: "symbol" }).catch(() => "?")),
     price_usd: price != null ? Number(price.toPrecision(6)) : null,
-    liquidity_usd: Math.round(best.liq),
-    liquidity_usd_all_pools: Math.round(totalLiq),
+    // Sanity: a mis-scaled pool (odd decimals, a dust pool with an absurd price) can read as
+    // trillions of dollars; anything above $100B is reported as unknown rather than passed on.
+    liquidity_usd: best.liq < 1e11 ? Math.round(best.liq) : null,
+    liquidity_usd_all_pools: totalLiq < 1e11 ? Math.round(totalLiq) : null,
     volume_24h: act ? Math.round(act.volumeUsd) : null,
     price_change_pct: { m5: null, h1: null, h6: null, h24: change24 != null ? Number(change24.toFixed(2)) : null },
     fdv: fdv != null ? Math.round(fdv) : null,

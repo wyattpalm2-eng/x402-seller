@@ -33,6 +33,8 @@ import web from "./ported/lib/web.cjs";
 import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
 import { searchTokens } from "./tokenindex.js";
 import { tradeSim } from "./tradesim.js";
+import { bestVenue } from "./venue.js";
+import { launchSurvivalCached } from "./survivalfeed.js";
 import { newsItems, refreshNews } from "./newsfeed.js";
 import wxSources from "./ported/lib/wx-sources.cjs";
 
@@ -1872,6 +1874,28 @@ const ALL_TOOLS: Tool[] = [
       items = items.slice(0, limit);
       if (!items.length) return null; // nothing matched: uncharged 404, never a paid empty list
       return { query: q.q ?? null, count: items.length, items, source: "GDELT Project (gdeltproject.org), free for commercial use with citation", as_of: now() };
+    },
+  },
+  {
+    path: "/launch-survival", price: "$0.005", label: "New launches ranked by survival odds",
+    description: "New token launches on Base ranked by the probability they are still trading in 6 hours, from our rug model fit on 3,354 graded launches (accuracy published at /calibration): each launch with its survival probability, how often tokens in that band actually survived on our out-of-time test, the live buy/sell simulation result (honeypot), buy/sell taxes, contract risks from an on-chain scan, and pool liquidity. Uniswap V2/V3/V4 and Aerodrome, last 3 hours. No API key.",
+    params: {},
+    output_example: { chain: "base", count: 10, launches: [{ token: "EXAMPLE", address: "0x…", dex: "uniswap_v4", p_survive_6h: 0.468, observed_survival_in_band: { n: 154, survived_pct: 46.8 }, honeypot: false, liquidity_usd: 4251, verdict: "warning" }] },
+    run: async () => { const r = await launchSurvivalCached(); return r?.count ? r : null; },
+  },
+  {
+    path: "/best-venue", price: "$0.005", label: "Best chain to buy a token",
+    description: "Best chain to buy a token: simulates the same USD buy of a token on every chain where it trades (Ethereum, Base, Arbitrum, Optimism, Polygon) and ranks the chains by effective price after gas, with tokens received, gas cost, price impact, buy tax and sellability on each, and how much the best chain saves over the worst. Copycat tokens that share the symbol are flagged. By symbol (LINK, AAVE, UNI…) or by token address and chain. Real swaps in a simulation, nothing broadcast. No API key.",
+    params: {
+      symbol: { example: "LINK", pattern: /^[A-Za-z0-9.]{2,20}$/, message: "symbol must be a token symbol like LINK" },
+      token: { pattern: ADDR, message: "token must be a 0x… address" },
+      chain: { pattern: /^(base|ethereum|eth|arbitrum|optimism|polygon)$/i, message: "chain must be base, ethereum, arbitrum, optimism or polygon" },
+      size: { default: "1000", example: "2000", pattern: /^\d{1,7}$/, message: "size must be a USD amount" },
+    },
+    output_example: { symbol: "UNI", size_usd: 3000, best: { chain: "ethereum", effective_price_usd: 4.8697 }, saving_vs_worst_pct: 6.1, venues: [{ chain: "ethereum", tokens_received: 616.06, gas_usd: 0.0206, price_impact_pct: 0.31 }, { chain: "optimism", gas_usd: 0.0011, price_impact_pct: 7.56 }] },
+    run: async (q) => {
+      if (!q.symbol && !q.token) return null;
+      return bestVenue({ symbol: q.symbol, token: q.token, chain: q.chain?.toLowerCase() }, Math.max(1, Math.min(1_000_000, Number(q.size || 1000))));
     },
   },
   {
