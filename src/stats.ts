@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { markDirty } from "./dirty.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LEDGER = path.join(__dirname, "..", "sales.jsonl");
@@ -20,6 +21,20 @@ let totalCalls = 0;
 let totalRevenueUsd = 0;
 const bootedAt = new Date().toISOString();
 let ledgerSince: string | null = null;
+// Every delivery, keyed by id, so persist.ts can save and restore them (sales.jsonl dies with Render).
+type Delivery = { id: string; route: string; priceUsd: number; symbol?: string; at: string };
+const deliveries = new Map<string, Delivery>();
+function countDelivery(d: Delivery): void {
+  if (!d?.route || deliveries.has(d.id)) return;
+  deliveries.set(d.id, d);
+  const usd = Number(d.priceUsd) || 0;
+  const e = byEndpoint.get(d.route) ?? { calls: 0, revenueUsd: 0 };
+  e.calls += 1; e.revenueUsd += usd; byEndpoint.set(d.route, e);
+  totalCalls += 1; totalRevenueUsd += usd;
+  if (!ledgerSince || d.at < ledgerSince) ledgerSince = d.at;
+}
+export const deliveriesRaw = (): Delivery[] => [...deliveries.values()];
+export function ingestDeliveries(rows: any[]): void { for (const r of rows) if (r?.route && r?.at) countDelivery({ id: r.id ?? `${r.at}|${r.route}`, route: String(r.route), priceUsd: Number(r.priceUsd) || 0, symbol: r.symbol, at: String(r.at) }); }
 
 /**
  * REHYDRATE ON BOOT — why this exists.
@@ -38,24 +53,10 @@ let ledgerSince: string | null = null;
 function rehydrate(): void {
   try {
     if (!fs.existsSync(LEDGER)) return;
-    const lines = fs.readFileSync(LEDGER, "utf8").split("\n").filter(Boolean);
-    for (const line of lines) {
-      try {
-        const row = JSON.parse(line);
-        if (!row || typeof row.route !== "string") continue;
-        const usd = Number(row.priceUsd) || 0;
-        const e = byEndpoint.get(row.route) ?? { calls: 0, revenueUsd: 0 };
-        e.calls += 1;
-        e.revenueUsd += usd;
-        byEndpoint.set(row.route, e);
-        totalCalls += 1;
-        totalRevenueUsd += usd;
-        if (!ledgerSince && row.at) ledgerSince = String(row.at);
-      } catch { /* one corrupt line must not lose the whole ledger */ }
-    }
-    if (totalCalls > 0) {
-      console.log(`  ledger rehydrated: ${totalCalls} prior deliveries ($${totalRevenueUsd.toFixed(3)}) since ${ledgerSince}`);
-    }
+    const rows: any[] = [];
+    for (const line of fs.readFileSync(LEDGER, "utf8").split("\n").filter(Boolean)) { try { rows.push(JSON.parse(line)); } catch { /* one corrupt line must not lose the ledger */ } }
+    ingestDeliveries(rows);
+    if (totalCalls > 0) console.log(`  ledger rehydrated: ${totalCalls} prior deliveries ($${totalRevenueUsd.toFixed(3)}) since ${ledgerSince}`);
   } catch { /* never let bookkeeping block startup */ }
 }
 
@@ -66,22 +67,12 @@ export function priceToUsd(price: string): number {
 }
 
 export function recordSale(route: string, priceUsd: number, symbol?: string): void {
-  const e = byEndpoint.get(route) ?? { calls: 0, revenueUsd: 0 };
-  e.calls += 1;
-  e.revenueUsd += priceUsd;
-  byEndpoint.set(route, e);
-  totalCalls += 1;
-  totalRevenueUsd += priceUsd;
-
-  // Durable ledger + console signal. Never throw into the request path.
-  try {
-    fs.appendFileSync(
-      LEDGER,
-      JSON.stringify({ route, priceUsd, symbol, at: new Date().toISOString() }) + "\n",
-    );
-  } catch {
-    /* best-effort */
-  }
+  const at = new Date().toISOString();
+  const d: Delivery = { id: `${at}|${route}`, route, priceUsd, symbol, at };
+  countDelivery(d);
+  // Local ledger + console signal; persist.ts saves the delivery to the repo. Never throw here.
+  try { fs.appendFileSync(LEDGER, JSON.stringify(d) + "\n"); } catch { /* best-effort */ }
+  markDirty("sale");
   console.log(
     `  SALE  ${route}  $${priceUsd.toFixed(3)}${symbol ? "  " + symbol : ""}` +
       `   (running: $${totalRevenueUsd.toFixed(3)} over ${totalCalls} calls)`,
@@ -119,6 +110,18 @@ function addReceipt(r: any): boolean {
   if (receipts.has(id)) return false;
   receipts.set(id, { id, t: Date.parse(r.at) || 0, route: String(r.route), success: r.success ?? null, txHash: r.txHash, error: cleanError(r.error), at: String(r.at) });
   return true;
+}
+/** Merge receipts restored by persist.ts and recount the settlement totals. */
+export function ingestReceipts(rows: any[]): void {
+  let added = false;
+  for (const r of rows) if (addReceipt(r)) added = true;
+  if (!added) return;
+  settlement.settled = 0; settlement.failed = 0; settlement.pending = 0;
+  for (const r of receiptsRaw()) {
+    if (r.success === true) { settlement.settled += 1; if (r.txHash) settlement.lastTx = r.txHash; }
+    else if (r.success === false) settlement.failed += 1; else settlement.pending += 1;
+    settlement.lastAt = r.at;
+  }
 }
 export function receiptsRaw(): Receipt[] {
   return [...receipts.values()].sort((a, b) => a.t - b.t);
@@ -170,6 +173,7 @@ export function recordSettlement(route: string, success: boolean | undefined, tx
 
   const row = { route, success: success ?? null, txHash, error: cleanError(error), at: settlement.lastAt };
   addReceipt(row);
+  markDirty("settlement");
   try {
     fs.appendFileSync(RECEIPTS, JSON.stringify(row) + "\n");
   } catch { /* best-effort: never throw into the request path */ }

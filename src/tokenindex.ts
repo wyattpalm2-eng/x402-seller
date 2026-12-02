@@ -82,3 +82,8 @@ export async function searchTokens(q: string, chain?: string, max = 8): Promise<
 export function tokenIndexRows() {
   return [...seen.entries()].map(([id, e]) => ({ id, chain: e.chain, address: e.address, symbol: e.symbol, name: e.name }));
 }
+
+/** Merge index rows restored by persist.ts (no file write). */
+export function ingestTokenRows(rows: any[]): void {
+  for (const r of rows) if (r?.chain && r?.address && r?.symbol) { const k = `${r.chain}:${String(r.address).toLowerCase()}`; if (!seen.has(k)) seen.set(k, { chain: r.chain, address: String(r.address).toLowerCase(), symbol: r.symbol, name: r.name ?? r.symbol, src: "seen" }); }
+}

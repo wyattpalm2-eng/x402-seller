@@ -57,6 +57,13 @@ type Snapshot = {
   agents?: Record<string, AgentSnap[]>;
 };
 
+/** This process's snapshot right now (persist.ts saves one per server session). */
+export function currentSnapshot(): Snapshot { return snapshot(); }
+
+// Session snapshots restored from data/live_state.json by persist.ts, merged into demandHistory().
+const restoredSessions = new Map<string, Snapshot>();
+export function ingestSessions(rows: any[]): void { for (const r of rows) if (r?.bootedAt && r?.id) restoredSessions.set(r.id, r as Snapshot); }
+
 function snapshot(): Snapshot {
   const d = demandReport() as any;
   const probes = (d.paywall_probes ?? {}) as Record<string, { views?: number; agent_signal?: number }>;
@@ -99,6 +106,12 @@ function append(s: Snapshot): void {
 
 /** Every snapshot ever committed plus this run's — the GitHub Action snapshots this. */
 export function demandHistory(): Snapshot[] {
+  const fromFile = demandHistoryFile();
+  if (!restoredSessions.size) return fromFile;
+  const ids = new Set(fromFile.map((r) => r.id));
+  return [...fromFile, ...[...restoredSessions.values()].filter((r) => !ids.has(r.id))].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+function demandHistoryFile(): Snapshot[] {
   try {
     if (!fs.existsSync(LEDGER)) return [];
     return fs

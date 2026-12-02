@@ -65,6 +65,7 @@ import { washRouter, washRoutes, washCatalog, validateWash } from "./wash.js";
 import { labeled } from "./keywords.js";
 import { seoFor, withName } from "./listing-seo.js";
 import { tokenIndexRows } from "./tokenindex.js";
+import { startPersistence, persistStatus } from "./persist.js";
 import { stableRouter, stableRoutes, stableCatalog, validateStable } from "./stable.js";
 import { startWarm } from "./warm.js";
 import { MODEL_V2_META } from "./rugcal.js";
@@ -537,6 +538,8 @@ app.get("/demand/history", freeRateLimit, (_req, res) => res.json(demandTrend())
 app.get("/demand/history/raw", freeRateLimit, (_req, res) => { snapshotIfStale(); res.json({ rows: demandHistory() }); });
 // Tokens our on-chain reader has analysed (name/symbol search index for /dex-search), for the snapshot workflow.
 app.get("/tokens/index/raw", freeRateLimit, (_req, res) => res.json({ rows: tokenIndexRows() }));
+// Is the server saving its state across restarts? (see persist.ts)
+app.get("/persist/status", freeRateLimit, (_req, res) => res.json(persistStatus()));
 // Every request per UTC day by caller class (agent / directory / monitor / browser / self), across
 // restarts. Aggregates are public; today's agent user-agents only for the signed-in dashboard.
 app.get("/activity/daily", freeRateLimit, (req, res) =>
@@ -1087,6 +1090,7 @@ app.listen(PORT, () => {
   startToolkitSelftest(); // runs every toolkit tool's example on this host, every 6h (/toolkit/status)
   startTruthSignal(); // second enrollment: /signal + /brief grade their market calls (/truth/signal)
   startDemandHistory(); // snapshot /demand to a committed JSONL so the trend survives redeploys
+  startPersistence(); // save state to data/live_state.json in the repo (needs GITHUB_TOKEN); restore on boot
 });
 
 function landingPage(): string {
