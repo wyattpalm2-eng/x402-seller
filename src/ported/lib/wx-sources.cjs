@@ -99,7 +99,9 @@ function km(lat1, lon1, lat2, lon2) {
 /** METAR reports from airports within ~110 km, nearest first. `hours` of history (max 360). */
 async function metars(lat, lon, hours = 2) {
   const la = Number(lat), lo = Number(lon), d = 1;
-  const r = await getJson(`https://aviationweather.gov/api/data/metar?bbox=${la - d},${lo - d},${la + d},${lo + d}&format=json&hours=${hours}`, 12000);
+  // Rounded: 2.3488 - 1 is 1.3488000000000002 in floating point, and the API rejects that bbox.
+  const f = (x) => x.toFixed(3);
+  const r = await getJson(`https://aviationweather.gov/api/data/metar?bbox=${f(la - d)},${f(lo - d)},${f(la + d)},${f(lo + d)}&format=json&hours=${hours}`, 12000);
   if (!r.ok || !Array.isArray(r.data)) return [];
   return r.data.filter((m) => m && m.temp != null).map((m) => ({ ...m, distKm: km(la, lo, m.lat, m.lon) })).sort((a, b) => a.distKm - b.distKm);
 }

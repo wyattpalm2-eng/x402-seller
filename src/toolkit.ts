@@ -33,6 +33,7 @@ import web from "./ported/lib/web.cjs";
 import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
 import { searchTokens } from "./tokenindex.js";
 import { newsItems } from "./newsfeed.js";
+import wxSources from "./ported/lib/wx-sources.cjs";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 const W = web as any;
@@ -1216,19 +1217,23 @@ const ALL_TOOLS: Tool[] = [
   // ─── Batch 5 (2026-12-01): proven Bazaar sellers rebuilt on free sources, priced under them ───
   {
     path: "/weather-now", price: "$0.0015", label: "Current weather",
-    description: "Current weather for any city or coordinates: temperature, feels-like, humidity, wind, cloud cover, precipitation and conditions, plus the next 6 hours, from MET Norway (the Norwegian Meteorological Institute, global coverage). $0.0015, no API key.",
+    description: "Current weather for any city or coordinates: temperature, feels-like, humidity, wind, cloud cover, precipitation and conditions, plus the next 6 hours, from MET Norway (the Norwegian Meteorological Institute, global coverage), with the nearest airport's live measured reading (METAR) alongside. $0.0015, no API key.",
     params: { city: { example: "Austin, TX", pattern: /^[\p{L}\p{N} ,.'-]{2,80}$/u, message: "city must be a place name" }, lat: { pattern: /^-?\d{1,2}(\.\d+)?$/, message: "lat must be -90 to 90" }, lon: { pattern: /^-?\d{1,3}(\.\d+)?$/, message: "lon must be -180 to 180" } },
     output_example: { place: "Austin, Texas, United States", temperature_c: 18.2, temperature_f: 64.8, condition: "partlycloudy_day", humidity_pct: 61, wind_kph: 14, next_6h: { precipitation_mm: 0, condition: "fair_day" } },
     run: async (q) => {
       const loc = await placeFor(q); if (!loc) return null;
-      const w = await metno(loc.lat, loc.lon); const t0 = w?.properties?.timeseries?.[0]; if (!t0) return null;
+      const [w, obs] = await Promise.all([metno(loc.lat, loc.lon), wxSources.metarNow(loc.lat, loc.lon).catch(() => null)]);
+      const t0 = w?.properties?.timeseries?.[0]; if (!t0) return null;
       const d = t0.data.instant.details, n1 = t0.data.next_1_hours, n6 = t0.data.next_6_hours;
       const feels = feelsLike(d.air_temperature, d.relative_humidity, d.wind_speed * 3.6);
+      // The nearest airport's latest METAR: a measured reading (NOAA, public domain) next to the model.
+      const observed = obs && !obs.error ? { temperature_c: obs.tempC, temperature_f: Number((obs.tempC * 9 / 5 + 32).toFixed(1)), wind_kph: obs.windKmh, gust_kph: obs.gustKmh,
+        station: obs.station, distance_km: obs.distanceKm, observed_at: obs.observedAt, source: "NOAA aviationweather.gov METAR (public domain)" } : null;
       return { place: loc.name, lat: loc.lat, lon: loc.lon, time: t0.time, temperature_c: d.air_temperature, temperature_f: Number((d.air_temperature * 9 / 5 + 32).toFixed(1)), feels_like_c: feels,
         humidity_pct: d.relative_humidity, wind_kph: Number((d.wind_speed * 3.6).toFixed(1)), wind_direction_deg: d.wind_from_direction, cloud_cover_pct: d.cloud_area_fraction, pressure_hpa: d.air_pressure_at_sea_level,
         condition: n1?.summary?.symbol_code ?? null, precipitation_next_hour_mm: n1?.details?.precipitation_amount ?? null,
         next_6h: n6 ? { condition: n6.summary?.symbol_code ?? null, precipitation_mm: n6.details?.precipitation_amount ?? null, min_c: n6.details?.air_temperature_min ?? null, max_c: n6.details?.air_temperature_max ?? null } : null,
-        source: "MET Norway (CC BY 4.0)", geocoding: loc.source, as_of: now() };
+        observed, source: "MET Norway (CC BY 4.0)", geocoding: loc.source, as_of: now() };
     },
   },
   {
