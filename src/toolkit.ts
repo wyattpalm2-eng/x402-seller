@@ -32,6 +32,7 @@ import { getJson, cached } from "./data.js";
 import web from "./ported/lib/web.cjs";
 import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
 import { searchTokens } from "./tokenindex.js";
+import { newsItems } from "./newsfeed.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 const W = web as any;
@@ -1808,12 +1809,19 @@ const ALL_TOOLS: Tool[] = [
       };
       // One broad pull serves most calls (cached), keyword calls filter it first; only a keyword that
       // the broad pull barely covers gets its own (gated, cached) GDELT query.
-      let items = shape(await pull(`${topic} sourcelang:english`, "gdelt:crypto:all"));
+      // Two GDELT paths, merged: the DOC search API (rich, but 15-30 s or no answer from Render, so
+      // never waited on for more than 8 s) and the raw 15-minute GKG stream kept in memory
+      // (src/newsfeed.ts).
+      const capped = <T,>(p: Promise<T>, ms: number, dflt: T) => Promise.race([p.catch(() => dflt), new Promise<T>((r) => setTimeout(() => r(dflt), ms))]);
+      const doc = shape(await capped(pull(`${topic} sourcelang:english`, "gdelt:crypto:all"), 8000, [] as any[]));
+      const byLink = new Map<string, any>(), byTitle = new Set<string>();
+      for (const x of [...doc, ...newsItems()]) { const t = x.title.toLowerCase(); if (byLink.has(x.link) || byTitle.has(t)) continue; byLink.set(x.link, x); byTitle.add(t); }
+      let items = [...byLink.values()].sort((a, b) => String(b.published).localeCompare(String(a.published)));
       if (kw) {
         const k = kw.toLowerCase();
         let hits = items.filter((x) => x.title.toLowerCase().includes(k));
         if (hits.length < Math.min(5, limit)) {
-          const own = await pull(`${kw.includes(" ") ? `"${kw}"` : kw} ${topic} sourcelang:english`, `gdelt:crypto:${k}`).catch(() => []);
+          const own = await capped(pull(`${kw.includes(" ") ? `"${kw}"` : kw} ${topic} sourcelang:english`, `gdelt:crypto:${k}`), 8000, [] as any[]);
           const extra = shape(own).filter((x) => `${x.title}`.toLowerCase().includes(k));
           const have = new Set(hits.map((x) => x.link));
           hits = [...hits, ...extra.filter((x) => !have.has(x.link))].sort((a, b) => String(b.published).localeCompare(String(a.published)));
