@@ -141,6 +141,8 @@ const SEO: Record<string, Seo> = {
   "/rss-to-json": ["RSS to JSON", ["rss to json", "rss", "feed reader", "atom", "rss parser"]],
 
   // Web and documents
+  "/web-search": ["Web search", ["web search", "search api", "serp", "google search", "search engine"]],
+  "/news-search": ["News search", ["news search", "news api", "headlines", "current events", "search news"]],
   "/url-to-markdown": ["URL to markdown", ["url to markdown", "web scraper", "html to markdown", "page text", "scrape"]],
   "/url-metadata": ["URL metadata and link preview", ["url metadata", "link preview", "open graph", "page title", "meta tags"]],
   "/extract-links": ["Extract links from a page", ["extract links", "link extractor", "page links", "crawler", "scrape links"]],

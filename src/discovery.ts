@@ -9,6 +9,7 @@
  * URLs are built from the incoming request, so the manifests are correct on
  * localhost, a tunnel, or a real deploy without any config.
  */
+import { seoFor } from "./listing-seo.js";
 import { Router, type Request, type Response } from "express";
 import { getReceiveAddress } from "./wallet.js";
 import { washDiscovery } from "./wash.js";
@@ -497,11 +498,17 @@ function buildOpenApi(base: string) {
     paths[e.path] = {
       get: {
         operationId: e.path.replace(/^\//, "").replace(/\//g, "_"),
-        summary: e.description.split(".")[0],
+        // AgentCash discovery spec v1 (@agentcash/discovery, used by AgentCash and x402scan):
+        // summary is what a client lists, so use the plain listing name; every operation needs an
+        // effective `security` ([] = no API key; payment is declared in x-payment-info); protocol
+        // entries are keyed by protocol name and clients ignore unknown keys, so the old flat
+        // { scheme, network, asset } entry was not recognised as x402 at all.
+        summary: seoFor(e.path.replace(/\{(\w+)\}/g, ":$1")).serviceName ?? e.description.split(".")[0],
         description: e.description,
         parameters,
+        security: [],
         "x-payment-info": {
-          protocols: [{ scheme: "exact", network: NETWORK, asset: "USDC" }],
+          protocols: [{ x402: { scheme: "exact", network: NETWORK, asset: USDC_ASSET || "USDC" } }],
           price: { mode: "fixed", currency: "USD", amount: decimalPrice(e.price) },
         },
         responses: {
@@ -529,6 +536,7 @@ function buildOpenApi(base: string) {
         "decision-ready single-call answers over composing the raw feeds yourself. See /llms.txt for a plain-text guide.",
     },
     servers: [{ url: base }],
+    "x-agentcash-guidance": { llmsTxtUrl: `${base}/llms.txt` },
     paths,
   };
 }
