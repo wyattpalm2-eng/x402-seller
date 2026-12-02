@@ -11,6 +11,12 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: npm start
+    # The snapshot workflow commits data/*.jsonl every 6 hours. Each of those commits used to
+    # redeploy the server, and a restart wipes the in-memory counters it had just saved, so the
+    # day's activity kept resetting (2026-12-02). Data-only commits no longer deploy.
+    buildFilter:
+      ignoredPaths:
+        - data/**
     envVars:
       - key: PAY_TO
         value: "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df"
