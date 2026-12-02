@@ -1773,18 +1773,7 @@ const ALL_TOOLS: Tool[] = [
       // one request every 5 seconds, so calls are gated and cached for 10 minutes.
       const kw = (q.q || "").trim().replace(/["()]/g, " ").replace(/\s+/g, " ").trim();
       const limit = Math.min(50, Number(q.limit || 20));
-      const topic = "(crypto OR cryptocurrency OR bitcoin OR ethereum OR blockchain OR stablecoin)";
-      const pull = (query: string, ttlKey: string) => cached(ttlKey, async () => {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          await gdeltGate();
-          const r = await fetch(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&maxrecords=250&format=json&sort=datedesc&timespan=2d`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20_000) });
-          const t = await r.text();
-          if (r.ok && t.trim().startsWith("{")) return JSON.parse(t).articles ?? [];
-          if (r.status !== 429) throw new Error(`gdelt ${r.status}`);
-          await new Promise((res) => setTimeout(res, 6000));
-        }
-        throw new Error("gdelt busy");
-      });
+      const topic = GDELT_CRYPTO_TOPIC, pull = gdeltPull;
       // GDELT matches an article that mentions crypto anywhere, so keep only headlines about it.
       const CRYPTO = /\b(crypto\w*|bitcoin|btc|ethereum|ether|eth|blockchain|stablecoins?|tokens?|tokeni[sz]\w*|defi|nfts?|web3|binance|coinbase|kraken|solana|xrp|ripple|tether|usdt|usdc|altcoins?|memecoins?|dogecoin|cardano|polygon|avalanche|chainlink|uniswap|wallets?|mining|miners?|halving|satoshi|cbdc|digital assets?|digital currenc\w*|exchange-traded|etfs?)\b/i;
       const shape = (arts: any[]) => {
@@ -2324,6 +2313,48 @@ function feelsLike(tC: number, rh: number, windKph: number): number {
   if (tC <= 10 && windKph > 4.8) return Number((13.12 + 0.6215 * tC - 11.37 * windKph ** 0.16 + 0.3965 * tC * windKph ** 0.16).toFixed(1));
   if (tC >= 27) { const T = tC * 9 / 5 + 32; const hi = -42.379 + 2.04901523 * T + 10.14333127 * rh - 0.22475541 * T * rh - 0.00683783 * T * T - 0.05481717 * rh * rh + 0.00122874 * T * T * rh + 0.00085282 * T * rh * rh - 0.00000199 * T * T * rh * rh; return Number((((hi - 32) * 5) / 9).toFixed(1)); }
   return tC;
+}
+const GDELT_CRYPTO_TOPIC = "(crypto OR cryptocurrency OR bitcoin OR ethereum OR blockchain OR stablecoin)";
+/**
+ * A GDELT DOC query (artlist, last 2 days, up to 250 articles), gated. Results are kept in a store of
+ * their own: served at once if under 2 hours old (refreshed in the background after 10 minutes), so
+ * a paid call never waits on GDELT unless nothing has been fetched yet.
+ */
+const gdeltStore = new Map<string, { at: number; v: any[] }>();
+const gdeltInflight = new Map<string, Promise<any[]>>();
+function gdeltPull(query: string, ttlKey: string): Promise<any[]> {
+  const hit = gdeltStore.get(ttlKey), age = hit ? Date.now() - hit.at : Infinity;
+  const refresh = () => {
+    let p = gdeltInflight.get(ttlKey);
+    if (!p) {
+      p = gdeltFetch(query).then((v) => { gdeltStore.set(ttlKey, { at: Date.now(), v }); if (gdeltStore.size > 200) gdeltStore.delete(gdeltStore.keys().next().value as string); return v; })
+        .finally(() => gdeltInflight.delete(ttlKey));
+      gdeltInflight.set(ttlKey, p);
+    }
+    return p;
+  };
+  if (hit && age < 2 * 3600_000) { if (age > 10 * 60_000) void refresh().catch(() => {}); return Promise.resolve(hit.v); }
+  return refresh();
+}
+function gdeltFetch(query: string): Promise<any[]> {
+  return (async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await gdeltGate();
+      const r = await fetch(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&maxrecords=250&format=json&sort=datedesc&timespan=2d`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(30_000) });
+      const t = await r.text();
+      if (r.ok && t.trim().startsWith("{")) return JSON.parse(t).articles ?? [];
+      if (r.status !== 429) throw new Error(`gdelt ${r.status}`);
+      await new Promise((res) => setTimeout(res, 6000));
+    }
+    throw new Error("gdelt busy");
+  })();
+}
+// Keep the broad crypto pull warm, so a paid /crypto-news call never waits on GDELT (which can take
+// 20+ seconds from a shared cloud IP): once shortly after boot, then every 10 minutes.
+if (process.env.NODE_ENV !== "test") {
+  const warm = () => void gdeltPull(`${GDELT_CRYPTO_TOPIC} sourcelang:english`, "gdelt:crypto:all").catch(() => {});
+  setTimeout(warm, 30_000).unref?.();
+  setInterval(warm, 10 * 60_000).unref?.();
 }
 // GDELT asks for no more than one request every 5 seconds.
 let gdeltNext = 0;
