@@ -2187,13 +2187,19 @@ const SLOT_OZ_LEGACY = "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee
 // Esplora (mempool.space, then Blockstream): same API, two operators, so one refusing a shared
 // hosting IP does not take the Bitcoin tools down.
 async function esplora(path: string): Promise<(globalThis.Response & { source: string }) | null> {
-  for (const [base, source] of [["https://mempool.space/api", "mempool.space"], ["https://mempool.emzy.de/api", "mempool.emzy.de"], ["https://mempool.ninja/api", "mempool.ninja"], ["https://blockstream.info/api", "blockstream.info"]] as const) {
-    try {
-      const r = await fetch(base + path, { signal: AbortSignal.timeout(10_000), headers: { "user-agent": "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)" } });
-      if (r.ok || r.status === 404 || r.status === 400) return Object.assign(r, { source });
-    } catch { /* next operator */ }
-  }
-  return null;
+  // All four Esplora operators at once; the first usable answer wins. (One at a time with 10 s each,
+  // a hanging first mirror on Render's shared IP made /bitcoin-address fail the self-test.)
+  const ops = [["https://mempool.space/api", "mempool.space"], ["https://mempool.emzy.de/api", "mempool.emzy.de"], ["https://mempool.ninja/api", "mempool.ninja"], ["https://blockstream.info/api", "blockstream.info"]] as const;
+  const ctls = ops.map(() => new AbortController());
+  try {
+    const win = await Promise.any(ops.map(async ([base, source], i) => {
+      const r = await fetch(base + path, { signal: AbortSignal.any([ctls[i].signal, AbortSignal.timeout(12_000)]), headers: { "user-agent": "x402-seller/1.0 (+https://x402-seller-m8nx.onrender.com)" } });
+      if (r.ok || r.status === 404 || r.status === 400) return Object.assign(r, { source, i });
+      throw new Error(`${source} ${r.status}`);
+    }));
+    ctls.forEach((c, i) => { if (i !== win.i) c.abort(); }); // stop the losers, keep the winner's body
+    return win;
+  } catch { return null; }
 }
 
 // ─── Search resale (Serper, Tavily or Brave: whichever key is set; the next one if a call fails) ─
