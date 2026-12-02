@@ -1528,7 +1528,7 @@ const ALL_TOOLS: Tool[] = [
   },
   {
     path: "/arxiv-search", price: "$0.002", label: "arXiv paper search",
-    description: "arXiv paper search: research papers matching your terms with title, authors, abstract, categories, dates and PDF link, most relevant first, up to 20. For research agents. From arXiv's API, or the OpenAlex index of arXiv (CC0) when arXiv is unavailable. No API key. Thank you to arXiv for use of its open access interoperability.",
+    description: "arXiv paper search: research papers matching your terms with title, authors, abstract, categories, dates and PDF link, most relevant first, up to 20. For research agents. From arXiv's API, or arXiv's DataCite and OpenAlex records (both CC0) when arXiv is unavailable. No API key. Thank you to arXiv for use of its open access interoperability.",
     params: { q: { required: true, example: "agent payments", pattern: /^[\s\S]{2,200}$/, message: "q must be 2-200 characters" }, limit: { default: "10", pattern: /^\d{1,2}$/, message: "limit must be 1-20" } },
     output_example: { query: "agent payments", papers: [{ id: "2511.01234", title: "…", authors: ["…"], published: "2026-11-02", pdf: "https://arxiv.org/pdf/2511.01234" }], order: "relevance" },
     run: async (q) => {
@@ -1538,7 +1538,7 @@ const ALL_TOOLS: Tool[] = [
       const r = await fetch(`https://export.arxiv.org/api/query?search_query=${terms}&sortBy=relevance&max_results=${n}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
       // arXiv refuses Render's shared IP. Fallback: OpenAlex (data released CC0), filtered to the
       // arXiv source, which carries the same papers with authors, abstract and arXiv link.
-      if (!r?.ok) return openAlexArxiv(q.q, n);
+      if (!r?.ok) return (await dataciteArxiv(q.q, n)) ?? openAlexArxiv(q.q, n);
       const doc: any = new DOMParser().parseFromString(await r.text(), "text/xml");
       const papers = [...doc.querySelectorAll("entry")].map((e: any) => { const id = String(e.querySelector("id")?.textContent ?? "").split("/abs/")[1] ?? null;
         return { id, title: e.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim(), authors: [...e.querySelectorAll("author > name")].map((a: any) => a.textContent.trim()).slice(0, 10),
@@ -2392,6 +2392,21 @@ if (process.env.NODE_ENV !== "test") {
 // GDELT asks for no more than one request every 5 seconds.
 let gdeltNext = 0;
 async function gdeltGate() { const wait = gdeltNext - Date.now(); gdeltNext = Math.max(Date.now(), gdeltNext) + 5200; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
+/** arXiv papers via DataCite, which registers every arXiv DOI (metadata CC0); first fallback. */
+async function dataciteArxiv(query: string, n: number): Promise<any | null> {
+  const r = await fetch(`https://api.datacite.org/dois?query=${encodeURIComponent(query)}&client-id=arxiv.content&page%5Bsize%5D=${n}&sort=-relevance`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const j: any = await r.json().catch(() => null);
+  const papers = (j?.data ?? []).map((d: any) => {
+    const a = d.attributes ?? {};
+    const id = String(a.doi ?? "").toLowerCase().startsWith("10.48550/arxiv.") ? String(a.doi).slice(15) : null;
+    return { id, title: a.titles?.[0]?.title ?? null, authors: (a.creators ?? []).map((c: any) => c.name).filter(Boolean).slice(0, 10),
+      abstract: (a.descriptions?.find((x: any) => x.descriptionType === "Abstract") ?? a.descriptions?.[0])?.description?.replace(/\s+/g, " ").trim().slice(0, 800) ?? null,
+      published: a.registered?.slice(0, 10) ?? (a.publicationYear ? String(a.publicationYear) : null),
+      categories: (a.subjects ?? []).map((x: any) => x.subject).filter((x: string) => /\(/.test(x)).slice(0, 5), pdf: id ? `https://arxiv.org/pdf/${id}` : null, doi: a.doi ? `https://doi.org/${a.doi}` : null };
+  }).filter((p: any) => p.title);
+  return papers.length ? { query, count: papers.length, papers, source: "DataCite (CC0) record of arXiv", acknowledgement: "Metadata from DataCite (CC0). Papers hosted by arXiv.", as_of: now() } : null;
+}
 /** arXiv papers via OpenAlex (CC0), relevance-ranked; used when arXiv's own API refuses us. */
 async function openAlexArxiv(query: string, n: number): Promise<any | null> {
   const r = await fetch(`https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=primary_location.source.id:S4306400194&per_page=${n}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
