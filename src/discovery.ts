@@ -488,14 +488,21 @@ function acceptsEntry(priceStr: string) {
 function buildOpenApi(base: string) {
   const paths: Record<string, any> = {};
   for (const e of ENDPOINTS) {
+    // Parameters inside the path ("/token/wash/{address}") must be declared as path parameters;
+    // x402scan refuses a route whose path parameter has no schema ("Missing input schema").
+    const inPath = new Set([...e.path.matchAll(/[{:](\w+)}?/g)].map((m) => m[1]));
     const parameters = Object.entries(e.input).map(([name, spec]) => ({
       name,
-      in: "query",
-      required: !!spec.required,
+      in: inPath.has(name) ? "path" : "query",
+      required: inPath.has(name) || !!spec.required,
       schema: { type: spec.type, ...(spec.enum ? { enum: spec.enum } : {}), ...(spec.default ? { default: spec.default } : {}) },
       ...(spec.example ? { example: spec.example } : {}),
     }));
-    paths[e.path] = {
+    for (const name of inPath) if (!(name in e.input)) parameters.push({
+      name, in: "path", required: true, schema: { type: "string" } as any,
+      ...({ address: { example: USDC_BY_NETWORK["eip155:8453"] }, lat: { example: "40.71" }, lon: { example: "-74.01" } } as Record<string, any>)[name],
+    });
+    paths[e.path.replace(/:(\w+)/g, "{$1}")] = {
       get: {
         operationId: e.path.replace(/^\//, "").replace(/\//g, "_"),
         // AgentCash discovery spec v1 (@agentcash/discovery, used by AgentCash and x402scan):
