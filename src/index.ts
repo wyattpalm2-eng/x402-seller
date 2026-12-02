@@ -287,12 +287,18 @@ for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
   }
 }
 for (const ep of ENDPOINTS) {
-  const rc = (routes as Record<string, any>)[`GET ${ep.path}`];
+  // The spec writes path parameters as {address}; the route table as :address. Looking up only the
+  // {address} form left /token/risk, /token/wash, /token/concentration, /wallet/fingerprint and
+  // /wx/ag without a Bazaar discovery block on their 402 (found 2026-12-02 via x402scan's
+  // "Missing input schema").
+  const rc = (routes as Record<string, any>)[`GET ${ep.path}`] ?? (routes as Record<string, any>)[`GET ${ep.path.replace(/\{(\w+)\}/g, ":$1")}`];
+  const pathParams = new Set([...ep.path.matchAll(/[{:](\w+)/g)].map((m) => m[1]));
   if (!rc) continue; // spec'd but not mounted (shouldn't happen; harmless if it does)
   // Example values must MATCH the declared schema types (the extension validator
   // rejects a string "40.71" against a number field), so coerce numerics.
   const input: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(ep.input)) {
+    if (pathParams.has(k)) continue; // the bazaar extension stamps pathParams from the real request
     const ex = v.example ?? v.default ?? v.enum?.[0];
     if (ex === undefined) continue;
     input[k] = (v.type === "number" || v.type === "integer") && isFinite(Number(ex)) ? Number(ex) : ex;
@@ -303,7 +309,7 @@ for (const ep of ENDPOINTS) {
     ...(Object.keys(input).length ? { input } : {}),
     inputSchema: {
       properties: Object.fromEntries(
-        Object.entries(ep.input).map(([k, v]) => {
+        Object.entries(ep.input).filter(([k]) => !pathParams.has(k)).map(([k, v]) => {
           const numeric = v.type === "number" || v.type === "integer";
           return [k, {
             type: v.type === "integer" ? "integer" : v.type === "number" ? "number" : "string",
@@ -313,7 +319,7 @@ for (const ep of ENDPOINTS) {
           }];
         }),
       ),
-      required: Object.entries(ep.input).filter(([, v]) => v.required).map(([k]) => k),
+      required: Object.entries(ep.input).filter(([k, v]) => v.required && !pathParams.has(k)).map(([k]) => k),
     },
     output: { example: ep.output_example },
   });
