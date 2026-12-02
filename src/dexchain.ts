@@ -16,6 +16,7 @@
  */
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address, type PublicClient } from "viem";
 import { arbitrum, base, mainnet, optimism, polygon } from "viem/chains";
+import { recordToken } from "./tokenindex.js";
 
 type Factory = { kind: "v2" | "v3" | "solidly" | "cl"; address: Address; dex: string };
 type ChainCfg = {
@@ -302,6 +303,7 @@ export async function onchainMarket(address: string, chainKey = "base", opts: { 
     c.readContract({ address: token, abi: erc20, functionName: "totalSupply" }).catch(() => null),
   ]);
   if (!pools.length) return null;
+  recordToken(key, address, symbol, name); // grows the /dex-search index (tokenindex.ts)
   const reads = (await Promise.allSettled(pools.map((p) => readPool(cfg, token, decimals, p)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const usd = new Map<string, number | null>();
   for (const q of new Set(reads.map((r) => lc(r.quote)))) usd.set(q, await quoteUsd(cfg, q as Address).catch(() => null));

@@ -64,6 +64,7 @@ import { salesSummary, salesLedger } from "./sales.js";
 import { washRouter, washRoutes, washCatalog, validateWash } from "./wash.js";
 import { labeled } from "./keywords.js";
 import { seoFor, withName } from "./listing-seo.js";
+import { tokenIndexRows } from "./tokenindex.js";
 import { stableRouter, stableRoutes, stableCatalog, validateStable } from "./stable.js";
 import { startWarm } from "./warm.js";
 import { MODEL_V2_META } from "./rugcal.js";
@@ -534,6 +535,8 @@ app.get("/demand", freeRateLimit, (_req, res) => res.json(demandReport()));
 // committed JSONL instead (same durability trick as the track record).
 app.get("/demand/history", freeRateLimit, (_req, res) => res.json(demandTrend()));
 app.get("/demand/history/raw", freeRateLimit, (_req, res) => { snapshotIfStale(); res.json({ rows: demandHistory() }); });
+// Tokens our on-chain reader has analysed (name/symbol search index for /dex-search), for the snapshot workflow.
+app.get("/tokens/index/raw", freeRateLimit, (_req, res) => res.json({ rows: tokenIndexRows() }));
 // Every request per UTC day by caller class (agent / directory / monitor / browser / self), across
 // restarts. Aggregates are public; today's agent user-agents only for the signed-in dashboard.
 app.get("/activity/daily", freeRateLimit, (req, res) =>

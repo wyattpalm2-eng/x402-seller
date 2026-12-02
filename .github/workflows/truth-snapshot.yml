@@ -29,7 +29,7 @@ jobs:
           set -e
           mkdir -p data
           # ledger pairs: live raw endpoint -> committed file
-          for pair in "truth/weather/raw:data/truth_weather.jsonl" "truth/signal/raw:data/truth_signal.jsonl" "demand/history/raw:data/demand_history.jsonl" "sales/receipts/raw:data/settlement_receipts.jsonl"; do
+          for pair in "truth/weather/raw:data/truth_weather.jsonl" "truth/signal/raw:data/truth_signal.jsonl" "demand/history/raw:data/demand_history.jsonl" "sales/receipts/raw:data/settlement_receipts.jsonl" "tokens/index/raw:data/token_index.jsonl"; do
             ep="${pair%%:*}"; path="${pair#*:}"
             ok=""
             for i in 1 2 3 4 5 6; do

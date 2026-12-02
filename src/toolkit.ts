@@ -30,6 +30,8 @@ import { serve } from "./crypto.js";
 import { priceToUsd } from "./stats.js";
 import { getJson, cached } from "./data.js";
 import web from "./ported/lib/web.cjs";
+import { onchainMarket, dexChainKey, DEX_CHAINS } from "./dexchain.js";
+import { searchTokens } from "./tokenindex.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 const W = web as any;
@@ -1596,10 +1598,31 @@ const ALL_TOOLS: Tool[] = [
   // ─── Batch 6 (2026-12-01): DeFi, Bitcoin and macro rounding out the 50 ───
   {
     path: "/dex-search", price: "$0.002", label: "DEX token search",
-    description: "DEX token search: find tokens and trading pairs by name, symbol or contract address across every chain DexScreener indexes, with price, liquidity, 24h volume and pair age, deepest first. $0.002, no API key.",
-    params: { q: { required: true, example: "degen", pattern: /^[\s\S]{2,80}$/, message: "q must be 2-80 characters" }, chain: { example: "base", pattern: /^[a-z0-9-]{2,20}$/, description: "only pairs on this chain (DexScreener id, e.g. base, ethereum, solana)" } },
-    output_example: { query: "degen", pairs: [{ chain: "base", dex: "uniswap", pair: "DEGEN/WETH", token_address: "0x4ed4…", price_usd: 0.000644, liquidity_usd: 335340, volume_24h: 51200, age_days: 640 }] },
+    description: "DEX token search: find tokens by name, symbol or contract address on Base, Ethereum, Arbitrum, Optimism and Polygon, each with its price, deepest pool, liquidity, 24h volume and buy/sell count read straight from the DEX pools on-chain, deepest first. No API key.",
+    params: { q: { required: true, example: "degen", pattern: /^[\s\S]{2,80}$/, message: "q must be 2-80 characters" }, chain: { example: "base", pattern: /^[a-z0-9-]{2,20}$/, description: "only this chain: base, ethereum, arbitrum, optimism or polygon" } },
+    output_example: { query: "degen", tokens: [{ chain: "base", symbol: "DEGEN", token_name: "Degen", token_address: "0x4ed4…", price_usd: 0.000646, dex: "uniswap_v3_0.3%", pool_address: "0x…", liquidity_usd: 336805, volume_24h: 31027, txns_24h: { buys: 533, sells: 506 } }], source: "onchain" },
     run: async (q) => {
+      // Primary: our own index (Superchain token list + every token our on-chain reader has seen,
+      // src/tokenindex.ts) priced from the pools on-chain (src/dexchain.ts). DexScreener's terms
+      // forbid passing its data on, so its search is only the fallback for names we do not know.
+      const chain = q.chain ? dexChainKey(q.chain.toLowerCase()) : null;
+      if (q.chain && !chain && !/^solana$/i.test(q.chain)) return null;
+      const isAddr = /^0x[0-9a-fA-F]{40}$/.test(q.q.trim());
+      const cands = isAddr
+        ? (chain ? [chain] : DEX_CHAINS).map((c) => ({ chain: c, address: q.q.trim(), symbol: null as string | null, name: null as string | null }))
+        : (await searchTokens(q.q, chain ?? undefined, 6)).map((e) => ({ chain: e.chain, address: e.address, symbol: e.symbol, name: e.name }));
+      if (cands.length) {
+        const rows = (await Promise.all(cands.map((c) => cached(`oc2:${c.chain}:${c.address.toLowerCase()}`, () => onchainMarket(c.address, c.chain)).catch(() => null))))
+          .map((m: any, i) => m && { chain: cands[i].chain, symbol: m.token?.symbol ?? cands[i].symbol, token_name: m.token?.name ?? cands[i].name, token_address: m.token?.address ?? cands[i].address,
+            price_usd: m.price_usd, dex: m.dex, pool_address: m.pair_address, liquidity_usd: m.liquidity_usd, volume_24h: m.volume_24h, txns_24h: m.txns_24h, change_24h_pct: m.price_change_pct?.h24 ?? null })
+          .filter(Boolean)
+          .sort((a: any, b: any) => (b.liquidity_usd ?? 0) - (a.liquidity_usd ?? 0));
+        // A list entry's name can differ from the contract's own: keep the rows whose on-chain
+        // symbol or name still matches the query (unless the query was an address).
+        const n = q.q.trim().toLowerCase();
+        const matching = isAddr ? rows : rows.filter((r: any) => `${r.symbol ?? ""} ${r.token_name ?? ""}`.toLowerCase().includes(n));
+        if (matching.length) return { query: q.q, count: matching.length, tokens: matching, source: "onchain (Superchain token list + tokens we have analysed; pools read on-chain)", next: "Before buying any result, /verdict?tokenAddress=…", as_of: now() };
+      }
       const j: any = await cached(`ds:search:${q.q.toLowerCase()}`, () => getJson(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(q.q)}`)).catch(() => null);
       let ps: any[] = j?.pairs ?? []; if (q.chain) ps = ps.filter((p) => p.chainId === q.chain.toLowerCase());
       if (!ps.length && !j?.pairs) {
