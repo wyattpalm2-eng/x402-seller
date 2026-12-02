@@ -63,7 +63,7 @@ import { bazaarRouter } from "./bazaar.js";
 import { salesSummary, salesLedger } from "./sales.js";
 import { washRouter, washRoutes, washCatalog, validateWash } from "./wash.js";
 import { labeled } from "./keywords.js";
-import { seoFor } from "./listing-seo.js";
+import { seoFor, withName } from "./listing-seo.js";
 import { stableRouter, stableRoutes, stableCatalog, validateStable } from "./stable.js";
 import { startWarm } from "./warm.js";
 import { MODEL_V2_META } from "./rugcal.js";
@@ -273,7 +273,10 @@ function dropTrailingPrice(d: string): string {
 }
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
   const routePath = key.split(" ")[1];
-  if (typeof rc?.description === "string") rc.description = fit402(labeled(routePath, dropTrailingPrice(rc.description)));
+  if (typeof rc?.description === "string") {
+    const base = dropTrailingPrice(rc.description), withLabel = labeled(routePath, base);
+    rc.description = fit402(withLabel !== base ? withLabel : withName(routePath, base));
+  }
   // Directory search reads serviceName and tags (listing-seo.ts); the icon makes the listing look real.
   Object.assign(rc, { serviceName: "x402-seller", ...seoFor(routePath), iconUrl: `${PUBLIC_ORIGIN}/icon.svg` });
   // Same price and pay-to on every extra chain; Base first.

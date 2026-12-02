@@ -209,3 +209,16 @@ export function seoFor(path: string): { serviceName?: string; tags?: string[] } 
 }
 
 export const SEO_PATHS = Object.keys(SEO);
+
+/**
+ * Put the route's plain name in front of its description when the description does not already
+ * open with it ("UUIDs: cryptographically random…" becomes "UUID generator. UUIDs: …"). The listings
+ * that win Bazaar search open with the words a buyer types.
+ */
+export function withName(path: string, description: string): string {
+  const name = SEO[path]?.[0];
+  if (!name) return description;
+  const lead = name.toLowerCase().replace(/\s*\(.*\)$/, "");
+  if (description.toLowerCase().startsWith(lead)) return description;
+  return `${name}. ${description}`;
+}
