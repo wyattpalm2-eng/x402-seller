@@ -65,7 +65,7 @@ const SEO: Record<string, Seo> = {
   "/wallet/fingerprint/:address": ["Wallet risk profile", ["wallet risk", "wallet profile", "address risk", "wallet analysis", "kyt"]],
   "/vet/deployer/:address": ["Token deployer reputation", ["deployer", "dev wallet", "serial rugger", "creator history", "rug pull"]],
   "/token-list-check": ["Token list check", ["token list", "verified token", "token registry", "coingecko list", "uniswap list"]],
-  "/address-check": ["Address type check", ["address check", "contract or wallet", "eoa", "address type", "validate address"]],
+  "/address-check": ["Address sanctions screening", ["sanctions check", "ofac", "address screening", "scam address", "aml"]],
 
   // EVM chain reads
   "/gas-price": ["Gas price", ["gas price", "gas fee", "gwei", "base fee", "eth gas"]],
