@@ -39,4 +39,4 @@ jobs:
           git add data/scoreboard.json
           if git diff --cached --quiet; then echo "no change"; exit 0; fi
           git commit -m "chore(scoreboard): snapshot $(date -u +%FT%TZ)"
-          git pull --rebase && git push
+          git pull --rebase --autostash && git push
