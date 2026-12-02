@@ -64,7 +64,7 @@ export function classify(ua: string): Cls {
   return "agent"; // agent-client, no-user-agent, unlabelled non-browser
 }
 
-function kindOf(status: number, path: string, paidPaths: Set<string>): Kind {
+function kindOf(status: number, path: string, paidPaths: { has(path: string): boolean }): Kind {
   if (status === 402) return "priced";
   if (status === 404) return "missing";
   if (status === 200 && paidPaths.has(path)) return "paid";
@@ -74,7 +74,7 @@ function kindOf(status: number, path: string, paidPaths: Set<string>): Kind {
 
 const dayOf = (d = new Date()) => d.toISOString().slice(0, 10);
 
-export function recordActivity(req: Request, res: Response, paidPaths: Set<string>): void {
+export function recordActivity(req: Request, res: Response, paidPaths: { has(path: string): boolean }): void {
   const path = String(req.path || "/");
   if (SKIP.test(path)) return;
   // The dashboard's own data fetches would otherwise show up as browser traffic every refresh.

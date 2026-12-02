@@ -322,6 +322,14 @@ for (const ep of ENDPOINTS) {
 // Exact paths that are behind the paywall — used by the funnel to tell a paid
 // 200 (a real buy) apart from a free-route 200.
 const PAID_PATHS = new Set(Object.keys(routes).map((k) => k.split(" ")[1]));
+// Templated paid routes ("/token/risk/:address") never equal a real request path, so a bare
+// PAID_PATHS.has(req.path) missed them: the free-route limiter answered x402scan's scan of
+// /token/risk/{address} and /wallet/fingerprint/{address} with 429 (2026-12-02) and they were not
+// registered. Match those by pattern.
+const PAID_PATTERNS = [...PAID_PATHS].filter((p) => p.includes("/:"))
+  .map((p) => new RegExp("^" + p.split("/").map((seg) => (seg.startsWith(":") ? "[^/]+" : seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/") + "/?$"));
+const isPaidPath = (path: string) => PAID_PATHS.has(path) || PAID_PATTERNS.some((r) => r.test(path));
+const PAID = { has: isPaidPath };
 
 // ─── App ─────────────────────────────────────────────────────────────────
 const app = express();
@@ -373,8 +381,8 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     try {
       if (res.statusCode === 402) recordView(req);
-      else if (res.statusCode === 200 && PAID_PATHS.has(req.path)) markBuyer(req);
-      recordActivity(req, res, PAID_PATHS);
+      else if (res.statusCode === 200 && isPaidPath(req.path)) markBuyer(req);
+      recordActivity(req, res, PAID);
     } catch {
       /* telemetry must never break a request */
     }
@@ -406,7 +414,7 @@ function freeRateLimit(req: Request, res: Response, next: () => void) {
   //      block, so it cannot even discover HOW to pay. A rate limiter in front of
   //      a paywall turns a customer away before quoting them a price.
   // Payment is the gate on paid routes; this limiter is only for the free storefront.
-  if (PAID_PATHS.has(req.path)) return next();
+  if (isPaidPath(req.path)) return next();
 
   const ip = req.ip || req.socket.remoteAddress || "unknown";
   const now = Date.now();
