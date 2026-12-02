@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { demandReport } from "./demand.js";
+import { activitySnapshot, dailyActivity, type DayCounts } from "./activity.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
@@ -48,6 +49,8 @@ type Snapshot = {
   /** Per-tool MCP call counts. Only the total used to be kept, which hid which tools the
    * remote MCP server's (by far its largest) usage actually goes to. Absent on older rows. */
   mcp_by_tool?: Record<string, number>;
+  /** Every request by UTC day and caller class (activity.ts). Absent before 2026-12-02. */
+  activity?: Record<string, DayCounts>;
 };
 
 function snapshot(): Snapshot {
@@ -75,6 +78,7 @@ function snapshot(): Snapshot {
     mcp_tool_calls: sum(d.mcp_tool_calls),
     by_endpoint: byEndpoint,
     mcp_by_tool: { ...(d.mcp_tool_calls ?? {}) },
+    activity: activitySnapshot(),
   };
 }
 
@@ -142,4 +146,9 @@ export function startDemandHistory(): void {
   append(snapshot()); // one at boot so a short-lived process still leaves a trace
   timer = setInterval(() => append(snapshot()), SNAPSHOT_MS);
   timer.unref?.();
+}
+
+/** Day-by-day activity by caller class, across restarts (activity.ts). */
+export function activityByDay(maxDays = 30) {
+  return dailyActivity(demandHistory(), (demandReport() as any).startedAt, maxDays);
 }

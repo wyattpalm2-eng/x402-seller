@@ -107,6 +107,11 @@ tr.hl td{background:rgba(126,226,168,.035)}
 .weeks .wk span{display:block;border-radius:5px 5px 2px 2px;transform-origin:bottom;transform:scaleY(0);transition:transform 1.2s var(--spring)}
 .weeks .wk .a{background:linear-gradient(180deg,var(--good),rgba(126,226,168,.35))}
 .weeks .wk .c{background:rgba(255,255,255,.07);margin-bottom:2px}
+.weeks .wk .d{background:rgba(255,255,255,.13);margin-bottom:2px}
+.weeks .wk .mo{background:rgba(255,255,255,.05);margin-bottom:2px}
+#acts .wk{max-width:46px}
+.weeks .wk.today .a{background:linear-gradient(180deg,var(--accent),rgba(126,226,168,.25))}
+.ua{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--ink-2);max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .list{display:grid;gap:0}
 .list .row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--hair);font-size:12.5px}
 .list .row .k{color:var(--ink)}
@@ -229,6 +234,23 @@ tr.hl td{background:rgba(126,226,168,.035)}
       <p class="sub" style="margin-top:12px" id="weeksub"></p>
     </div></div>
 
+    <!-- Bot activity by day -->
+    <div class="shell s12 rv"><div class="core">
+      <div class="h"><span class="lbl">Bot activity by day · every request, paid or not</span><span class="sub"><span class="g">■</span> agents &nbsp; <span style="color:rgba(255,255,255,.45)">■</span> directories &nbsp; <span style="color:rgba(255,255,255,.25)">■</span> monitors</span></div>
+      <div class="weeks" id="acts"></div>
+      <div class="tlx" id="actsx"></div>
+      <p class="sub" style="margin-top:12px" id="actsub"></p>
+      <div class="scroll" style="margin-top:18px"><table>
+        <thead><tr><th>Day</th><th class="r">Agents</th><th class="r">Agent requests</th><th class="r">Price checks</th><th class="r">Paid</th><th class="r">Directories</th><th class="r">Monitors</th><th class="r">People</th></tr></thead>
+        <tbody id="actrows"></tbody>
+      </table></div>
+      <div class="h" style="margin:26px 0 10px"><span class="lbl">Agents seen today</span><span class="sub" id="agentsub"></span></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Client</th><th class="r">Requests</th><th class="r">Price checks</th><th class="r">Paid</th><th>Looked at</th></tr></thead>
+        <tbody id="agentrows"></tbody>
+      </table></div>
+    </div></div>
+
     <!-- Every page -->
     <div class="shell s12 rv"><div class="core">
       <div class="h"><span class="lbl">Every page</span></div>
@@ -296,6 +318,7 @@ tr.hl td{background:rgba(126,226,168,.035)}
   let last = Date.now();
   async function load() {
     $("refresh").disabled = true;
+    const actP = get("/activity/daily?days=21");
     const [sales, catalog, health, history, track, sig, stats, demand] = await Promise.all([
       get("/sales"), get("/catalog"), get("/health"), get("/demand/history"), get("/track-record"), get("/truth/signal"), get("/stats"), get("/demand"),
     ]);
@@ -460,6 +483,40 @@ tr.hl td{background:rgba(126,226,168,.035)}
       const pct = full && prev && prev.checks ? Math.round(100 * (full.checks - prev.checks) / prev.checks) : null;
       $("weeksub").textContent = (full ? `Last full week: ${full.checks.toLocaleString()} price checks (${full.agent.toLocaleString()} from agents), ${full.mcp} MCP calls` + (pct != null ? ` · ${pct >= 0 ? "+" : ""}${pct}% vs the week before` : "") + ". " : "") + `This week so far: ${cur.checks.toLocaleString()} checks.`;
     }
+
+    // Bot activity by day (activity.ts): every request, sorted by who sent it.
+    const act = await actP;
+    const ad = act?.days || [], ah = $("acts"); ah.textContent = ""; $("actsx").textContent = ""; $("actrows").textContent = ""; $("agentrows").textContent = "";
+    const num = (o, k = "requests") => Number(o?.[k] || 0);
+    const mxa = Math.max(1, ...ad.map((d) => num(d.agent) + num(d.directory) + num(d.monitor)));
+    const todayKey = new Date().toISOString().slice(0, 10);
+    ad.forEach((d) => {
+      const col = el("div", "wk" + (d.day === todayKey ? " today" : ""));
+      col.title = `${d.day}: ${num(d.agent, "visitors")} agents (${num(d.agent)} requests, ${num(d.agent, "priced")} price checks, ${num(d.agent, "paid")} paid) · ${num(d.directory)} directory requests · ${num(d.monitor)} monitor requests`;
+      const mo = el("span", "mo"), di = el("span", "d"), a = el("span", "a");
+      mo.style.height = `${100 * num(d.monitor) / mxa}%`; di.style.height = `${100 * num(d.directory) / mxa}%`; a.style.height = `${100 * num(d.agent) / mxa}%`;
+      col.append(mo, di, a); ah.append(col);
+      requestAnimationFrame(() => requestAnimationFrame(() => [mo, di, a].forEach((x) => (x.style.transform = "scaleY(1)"))));
+    });
+    if (ad.length) { $("actsx").append(el("span", null, day(ad[0].day + "T12:00:00Z"))); $("actsx").append(el("span", null, ad.length > 1 ? "today" : "")); }
+    [...ad].reverse().slice(0, 14).forEach((d) => {
+      const tr = el("tr", num(d.agent, "paid") ? "hl" : null);
+      const cells = [d.day === todayKey ? "Today" : day(d.day + "T12:00:00Z"), num(d.agent, "visitors"), num(d.agent), num(d.agent, "priced"), num(d.agent, "paid"), num(d.directory), num(d.monitor), num(d.browser, "visitors")];
+      cells.forEach((v, i) => { const td = el("td", i ? "r" : null); if (i === 1 || i === 4) { const b = el("b", i === 4 && v ? "g" : null, String(v)); td.append(b); } else td.textContent = typeof v === "number" ? v.toLocaleString() : v; tr.append(td); });
+      $("actrows").append(tr);
+    });
+    if (!ad.length) { const tr = el("tr"); const td = el("td", "m", "Counting started on Dec 2; the first day fills in as requests arrive."); td.colSpan = 8; tr.append(td); $("actrows").append(tr); }
+    const t = ad.find((d) => d.day === todayKey);
+    $("actsub").textContent = t ? `Today: ${num(t.agent, "visitors")} agent${num(t.agent, "visitors") === 1 ? "" : "s"} made ${num(t.agent).toLocaleString()} requests (${num(t.agent, "priced")} price checks, ${num(t.agent, "paid")} paid). Directories and monitors made ${(num(t.directory) + num(t.monitor)).toLocaleString()} more; they check listings and never pay.` : "";
+    const ag = act?.todays_agents || [];
+    $("agentsub").textContent = act && !act.todays_agents ? "sign in to see client names" : ag.length ? `${ag.length} clients · since the last restart` : "none yet today";
+    ag.forEach((a) => {
+      const tr = el("tr", a.paid ? "hl" : null);
+      const c = el("td"); c.append(el("div", "ua", a.user_agent)); c.title = a.user_agent; tr.append(c);
+      [a.requests, a.priced, a.paid].forEach((v, i) => { const td = el("td", "r"); td.append(el("b", i === 2 && v ? "g" : null, String(v))); tr.append(td); });
+      const p = el("td"); p.append(el("div", "ua", a.paths.join("  "))); tr.append(p);
+      $("agentrows").append(tr);
+    });
 
     // Live since restart
     const lv = $("live"); lv.textContent = "";
