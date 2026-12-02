@@ -63,6 +63,7 @@ import { bazaarRouter } from "./bazaar.js";
 import { salesSummary, salesLedger } from "./sales.js";
 import { washRouter, washRoutes, washCatalog, validateWash } from "./wash.js";
 import { labeled } from "./keywords.js";
+import { seoFor } from "./listing-seo.js";
 import { stableRouter, stableRoutes, stableCatalog, validateStable } from "./stable.js";
 import { startWarm } from "./warm.js";
 import { MODEL_V2_META } from "./rugcal.js";
@@ -258,14 +259,23 @@ setCatalogPaths(CATALOG.map((e) => String(e.route).split(" ")[1]));
 // their descriptions grew to 535 and 528 characters (found 2026-11-30 by buying every route once).
 // The 402 copy is cut at the last sentence that fits; the full text stays in the discovery documents.
 const MAX_402_DESCRIPTION = 480;
+const PUBLIC_ORIGIN = (process.env.PUBLIC_BASE_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim() || "https://x402-seller-m8nx.onrender.com").replace(/\/+$/, "");
 function fit402(d: string): string {
   if (d.length <= MAX_402_DESCRIPTION) return d;
   const cut = d.slice(0, MAX_402_DESCRIPTION);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "));
   return end > 120 ? cut.slice(0, end + 1) : cut.slice(0, MAX_402_DESCRIPTION - 1) + "…";
 }
+// A bare trailing price ("… $0.001." / "… $0.0015, no API key.") is noise to directory search; the
+// price is already in `accepts`.
+function dropTrailingPrice(d: string): string {
+  return d.replace(/\s*\$\d*\.\d+(\s+per call)?,\s*no API key\.?\s*$/i, " No API key.").replace(/\s*\$\d*\.\d+(\s+per call)?\.?\s*$/, "").trim();
+}
 for (const [key, rc] of Object.entries(routes as Record<string, any>)) {
-  if (typeof rc?.description === "string") rc.description = fit402(labeled(key.split(" ")[1], rc.description));
+  const routePath = key.split(" ")[1];
+  if (typeof rc?.description === "string") rc.description = fit402(labeled(routePath, dropTrailingPrice(rc.description)));
+  // Directory search reads serviceName and tags (listing-seo.ts); the icon makes the listing look real.
+  Object.assign(rc, { serviceName: "x402-seller", ...seoFor(routePath), iconUrl: `${PUBLIC_ORIGIN}/icon.svg` });
   // Same price and pay-to on every extra chain; Base first.
   if (Array.isArray(rc?.accepts) && (EXTRA_NETWORKS.length || SOLANA_ENABLED)) {
     const home = rc.accepts.filter((a: any) => a.network === NETWORK);
@@ -284,7 +294,6 @@ for (const ep of ENDPOINTS) {
     if (ex === undefined) continue;
     input[k] = (v.type === "number" || v.type === "integer") && isFinite(Number(ex)) ? Number(ex) : ex;
   }
-  rc.serviceName = "x402-seller";
   // NOTE: no `method` here — the declare input type omits it; the bazaar server
   // extension stamps the route's real method at enrichment time.
   rc.extensions = declareDiscoveryExtension({

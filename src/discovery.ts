@@ -646,7 +646,7 @@ discoveryRouter.get("/.well-known/402index-verify.txt", (_req: Request, res: Res
 
 // favicon — x402scan flags its absence; makes the marketplace listing look real.
 // Tiny inline SVG "$" mark, no binary asset needed.
-discoveryRouter.get("/favicon.ico", (_req: Request, res: Response) => {
+discoveryRouter.get(["/favicon.ico", "/icon.svg"], (_req: Request, res: Response) => {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
     `<rect width="32" height="32" rx="6" fill="#111"/>` +
