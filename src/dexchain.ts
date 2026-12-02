@@ -322,7 +322,13 @@ export async function onchainMarket(address: string, chainKey = "base", opts: { 
     c.readContract({ address: token, abi: erc20, functionName: "name" }).catch(() => null),
     c.readContract({ address: token, abi: erc20, functionName: "totalSupply" }).catch(() => null),
   ]);
-  if (!pools.length) return null;
+  if (!pools.length) {
+    // No V2/V3/Solidly pool: on Base, new launches usually trade only in a Uniswap V4 pool.
+    if (key !== "base") return null;
+    const v4 = await import("./v4market.js").then((m) => m.v4Market(address, { activity: opts.activity })).catch(() => null);
+    if (v4) recordToken(key, address, v4.token.symbol, v4.token.name);
+    return v4 as any;
+  }
   recordToken(key, address, symbol, name); // grows the /dex-search index (tokenindex.ts)
   const reads = (await Promise.allSettled(pools.map((p) => readPool(cfg, token, decimals, p)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const usd = new Map<string, number | null>();
