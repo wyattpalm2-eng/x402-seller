@@ -13,11 +13,13 @@
  *   sell tax = 1 - (tokens that reached the pool)   / (tokens the wallet sent)
  *   honeypot = the buy works but the sell reverts or returns nothing
  * Only pools quoted in the chain's wrapped native coin are simulated (WETH, or WPOL on Polygon), on
- * Uniswap V2/V3, SushiSwap, QuickSwap, Aerodrome and Velodrome. Anything else returns null
+ * Uniswap V2/V3, SushiSwap, QuickSwap, Aerodrome and Velodrome, plus Uniswap V4 native-ETH pools on
+ * Base (src/v4.ts). Anything else returns null
  * (unknown, never "safe").
  */
 import { decodeEventLog, encodeFunctionData, parseAbi, parseAbiItem, type Address, type Hex } from "viem";
 import { chainMeta, dexChainKey, onchainMarket } from "./dexchain.js";
+import { findV4Pool, simulateV4 } from "./v4.js";
 
 const ME = "0x5ce5ce5ce5ce5ce5ce5ce5ce5ce5ce5ce5ce5ce5" as Address; // a throwaway address that only exists inside the simulation
 const MAX = (1n << 256n) - 1n;
@@ -86,7 +88,12 @@ export async function simulateTrade(chain: string, token: string): Promise<SimRe
   const native = meta.native.toLowerCase();
   const pool = (m?.pools ?? []).find((p: any) => String(p.quote).toLowerCase() === native && p.kind !== "cl"
     && (p.kind === "v3" || (p.kind === "solidly" && routers.solidly && String(p.dex).startsWith(routers.solidly.dex)) || (p.kind === "v2" && routers.v2[p.dex])));
-  if (!pool) return null;
+  if (!pool) {
+    // No V2/V3/Solidly pool against the native coin: on Base, new launches are usually Uniswap V4.
+    if (key !== "base") return null;
+    const v4 = await findV4Pool(token).catch(() => null);
+    return v4 ? (simulateV4(token, v4).catch(() => null) as Promise<SimResult | null>) : null;
+  }
 
   // Spend about 0.5% of the pool's native reserve, capped at 0.05 of the native coin (WETH/WPOL),
   // so the trade is small enough not to be distorted by slippage but large enough to show taxes.

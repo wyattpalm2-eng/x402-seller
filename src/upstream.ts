@@ -27,6 +27,7 @@ const PROBES: Probe[] = [
   { name: "dexscreener", url: "https://api.dexscreener.com/latest/dex/tokens/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", feeds: "/vet, /screen, /token/risk, /onchain/token" },
   { name: "coingecko", url: "https://api.coingecko.com/api/v3/ping", feeds: "/price, /markets" },
   { name: "gdelt", url: "https://api.gdeltproject.org/api/v2/doc/doc?query=bitcoin&mode=artlist&maxrecords=1&format=json", feeds: "/crypto-news" },
+  { name: "openalex", url: "https://api.openalex.org/works?search=bitcoin&per_page=1", feeds: "/arxiv-search fallback" },
   { name: "wikidata", url: "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Austin&language=en&type=item&limit=1&format=json", feeds: "/geocode, /reverse-geocode, city lookup" },
   { name: "photon", url: "https://photon.komoot.io/api/?q=Austin&limit=1", feeds: "/geocode, /reverse-geocode, city lookup" },
   { name: "met-norway", url: "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=30.27&lon=-97.74", feeds: "/weather-now, /weather-forecast, /weather/consensus, /wx/ag" },
