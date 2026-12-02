@@ -119,6 +119,7 @@ const SEO: Record<string, Seo> = {
   "/polymarket-events": ["Polymarket events", ["polymarket", "prediction markets", "event odds", "elections odds", "betting"]],
   "/kalshi-markets": ["Kalshi markets", ["kalshi", "prediction markets", "event contracts", "odds", "betting markets"]],
   "/sec-filings": ["SEC EDGAR filings", ["sec filings", "edgar", "10-k", "8-k", "company filings"]],
+  "/company-financials": ["Company financials (SEC)", ["company financials", "revenue", "earnings", "eps", "fundamentals"]],
   "/treasury-yields": ["US Treasury yields", ["treasury yields", "yield curve", "bond yields", "10 year yield", "rates"]],
   "/central-bank-rates": ["Central bank interest rates", ["interest rates", "central bank", "fed funds", "policy rate", "ecb rate"]],
   "/fx-rate": ["Currency exchange rate", ["exchange rate", "fx rate", "currency", "forex", "usd eur"]],

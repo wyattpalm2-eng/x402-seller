@@ -1859,6 +1859,30 @@ const ALL_TOOLS: Tool[] = [
     },
   },
   {
+    path: "/company-financials", price: "$0.003", label: "Company financials (SEC XBRL)",
+    description: "Company financials: a US public company's reported revenue, operating income, net income, diluted EPS, operating cash flow, total assets, cash, long-term debt, shareholders' equity and shares outstanding, latest fiscal year and latest quarter, with margins and trailing-12-month EPS, straight from its SEC filings (XBRL, public domain). By ticker or CIK. No API key.",
+    params: { ticker: { required: true, example: "AAPL", pattern: /^([A-Za-z.\-]{1,10}|\d{1,10})$/, message: "ticker must be a stock ticker or a numeric CIK" } },
+    output_example: { company: "Apple Inc.", cik: "0000320193", annual: { revenue: { value: 416161000000, period_end: "2026-09-26", fiscal_year: 2026, form: "10-K" }, net_income: { value: 132175000000 } }, ratios: { net_margin_pct: 31.8 }, eps_diluted_ttm: 8.98 },
+    run: async (q) => {
+      const H = { "user-agent": "x402-seller toolkit (https://x402-seller-m8nx.onrender.com)" };
+      let cik = /^\d+$/.test(q.ticker) ? q.ticker : null;
+      if (!cik) {
+        const map: any = await cached("sec:tickers", async () => (await fetch("https://www.sec.gov/files/company_tickers.json", { headers: H, signal: AbortSignal.timeout(10_000) })).json()).catch(() => null);
+        const hit: any = map && Object.values(map).find((r: any) => r.ticker.toUpperCase() === q.ticker.toUpperCase());
+        if (!hit) return null; cik = String(hit.cik_str);
+      }
+      const pad = cik.padStart(10, "0");
+      // ~4 MB per company: keep only the summary, cached for 6 hours.
+      const sum: any = await cached(`sec:facts:${pad}`, async () => {
+        const r = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${pad}.json`, { headers: H, signal: AbortSignal.timeout(20_000) });
+        if (!r.ok) return { missing: true };
+        return secFactsSummary(await r.json());
+      }).catch(() => null);
+      if (!sum || sum.missing) return null;
+      return { ticker: /^\d+$/.test(q.ticker) ? null : q.ticker.toUpperCase(), cik: pad, ...sum, source: "SEC EDGAR XBRL company facts (public domain)", as_of: now() };
+    },
+  },
+  {
     path: "/sec-filings", price: "$0.002", label: "SEC EDGAR filings",
     description: "SEC EDGAR filings: a US public company's latest filings by ticker or CIK (10-K, 10-Q, 8-K, Form 4 insider trades, S-1…), with date, form, description and a direct document link; optional form filter. $0.002, no API key.",
     params: { ticker: { required: true, example: "AAPL", pattern: /^([A-Za-z.\-]{1,10}|\d{1,10})$/, message: "ticker must be a stock ticker or a numeric CIK" }, form: { example: "8-K", pattern: /^[A-Za-z0-9\-\/ ]{1,12}$/, description: "only this form type, e.g. 10-K, 8-K, 4" }, limit: { default: "20", pattern: /^\d{1,2}$/, message: "limit must be 1-50" } },
@@ -2455,6 +2479,54 @@ async function openAlexArxiv(query: string, n: number): Promise<any | null> {
   });
   return papers.length ? { query, count: papers.length, papers, source: "OpenAlex (CC0) index of arXiv", acknowledgement: "Metadata from OpenAlex (openalex.org, CC0). Papers hosted by arXiv.", as_of: now() } : null;
 }
+// ─── SEC XBRL company facts → a compact financial summary ───────────────────
+const SEC_FLOW: Record<string, string[]> = {
+  revenue: ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"],
+  operating_income: ["OperatingIncomeLoss"],
+  net_income: ["NetIncomeLoss", "ProfitLoss"],
+  eps_diluted: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"],
+  operating_cash_flow: ["NetCashProvidedByUsedInOperatingActivities"],
+};
+const SEC_INSTANT: Record<string, string[]> = {
+  total_assets: ["Assets"], total_liabilities: ["Liabilities"], shareholders_equity: ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
+  cash: ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"], long_term_debt: ["LongTermDebtNoncurrent", "LongTermDebt"],
+};
+function secFactsSummary(j: any) {
+  const g = j?.facts?.["us-gaap"] ?? {};
+  const units = (n: string) => { const u = g[n]?.units; return u ? (u.USD ?? u["USD/shares"] ?? Object.values(u)[0]) as any[] : []; };
+  const days = (x: any) => (x.start ? (Date.parse(x.end) - Date.parse(x.start)) / 864e5 : 0);
+  const fmt = (x: any) => x ? { value: x.val, period_end: x.end, fiscal_year: x.fy ?? null, fiscal_period: x.fp ?? null, form: x.form, filed: x.filed } : null;
+  // Among alternative tags, use the one with the most recent data (companies switch tags over time).
+  const latest = (names: string[], keep: (x: any) => boolean) => {
+    let best: any = null;
+    for (const n of names) for (const x of units(n)) if (keep(x) && (!best || x.end > best.end || (x.end === best.end && x.filed > best.filed))) best = x;
+    return best;
+  };
+  const annual: Record<string, any> = {}, quarter: Record<string, any> = {}, balance: Record<string, any> = {};
+  for (const [k, names] of Object.entries(SEC_FLOW)) {
+    annual[k] = fmt(latest(names, (x) => /^10-K/.test(x.form) && days(x) > 340 && days(x) < 380));
+    quarter[k] = fmt(latest(names, (x) => /^10-[QK]/.test(x.form) && days(x) > 80 && days(x) < 100));
+  }
+  for (const [k, names] of Object.entries(SEC_INSTANT)) balance[k] = fmt(latest(names, (x) => /^10-[QK]/.test(x.form) && !x.start));
+  // Trailing-12-month diluted EPS from the last four distinct quarters, when they are contiguous.
+  const qs = new Map<string, any>();
+  for (const n of SEC_FLOW.eps_diluted) for (const x of units(n)) if (/^10-[QK]/.test(x.form) && days(x) > 80 && days(x) < 100) { const p = qs.get(x.end); if (!p || x.filed > p.filed) qs.set(x.end, x); }
+  const last4 = [...qs.values()].sort((a, b) => b.end.localeCompare(a.end)).slice(0, 4);
+  const contiguous = last4.length === 4 && (Date.parse(last4[0].end) - Date.parse(last4[3].end)) / 864e5 < 300;
+  const shares = (j?.facts?.dei?.EntityCommonStockSharesOutstanding?.units?.shares ?? []).reduce((a: any, b: any) => (!a || b.end > a.end ? b : a), null);
+  const pct = (a: any, b: any) => (a?.value != null && b?.value ? Number(((a.value / b.value) * 100).toFixed(2)) : null);
+  return {
+    company: j?.entityName ?? null, annual, latest_quarter: quarter, balance_sheet: balance,
+    shares_outstanding: shares ? { value: shares.val, as_of: shares.end } : null,
+    // TTM EPS: four contiguous quarters when filed; otherwise the latest fiscal year's EPS when no
+    // quarter has ended since it (fiscal Q4 is rarely filed as its own 3-month figure).
+    eps_diluted_ttm: contiguous ? Number(last4.reduce((s, x) => s + x.val, 0).toFixed(2))
+      : annual.eps_diluted && (!last4[0] || annual.eps_diluted.period_end >= last4[0].end) ? annual.eps_diluted.value : null,
+    ratios: { net_margin_pct: pct(annual.net_income, annual.revenue), operating_margin_pct: pct(annual.operating_income, annual.revenue),
+      debt_to_equity: balance.long_term_debt?.value != null && balance.shareholders_equity?.value ? Number((balance.long_term_debt.value / balance.shareholders_equity.value).toFixed(2)) : null },
+  };
+}
+
 // arXiv asks for no more than one request every 3 seconds.
 let arxivNext = 0;
 async function arxivGate() { const wait = arxivNext - Date.now(); arxivNext = Math.max(Date.now(), arxivNext) + 3100; if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
