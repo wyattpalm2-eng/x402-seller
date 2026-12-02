@@ -15,7 +15,7 @@ import { cached, getJson } from "./data.js";
 import { getReceiveAddress } from "./wallet.js";
 import { recordSale, priceToUsd } from "./stats.js";
 import { price } from "./prices.js";
-import { onchainSnapshot } from "./onchainmarket.js";
+import { onchainMarket, dexChainKey } from "./dexchain.js";
 import { newBasePools } from "./onchainlaunches.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
@@ -137,20 +137,17 @@ export async function tokenSnapshot(address?: string, query?: string, chainKey?:
   const ci = chainKey ? chainInfo(chainKey) : null;
   let pairs: any[] = [];
   if (address) {
-    let j: any;
-    try {
-      j = await cached(`ds:tok:${address.toLowerCase()}`, () =>
-        getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`),
-      );
-    } catch (e) {
-      // DexScreener rate-limits Render's shared IP. For Base tokens, read the pools on-chain
-      // instead (src/onchainmarket.ts) so a paid /vet or /verdict still has market data.
-      if ((chainKey ?? "base") === "base" && /^0x[0-9a-fA-F]{40}$/.test(address)) {
-        const oc = await cached(`oc:tok:${address.toLowerCase()}`, () => onchainSnapshot(address)).catch(() => null);
-        if (oc) return oc;
-      }
-      throw e;
+    // Primary: the token's pools read on-chain (dexchain.ts): resale-safe, and not subject to
+    // DexScreener's rate limit on our shared IP. DexScreener (whose terms forbid passing its data
+    // on) is the fallback for chains or pools the chain read does not cover.
+    const ocKey = dexChainKey(chainKey ?? "base");
+    if (ocKey && /^0x[0-9a-fA-F]{40}$/.test(address)) {
+      const oc = await cached(`oc2:${ocKey}:${address.toLowerCase()}`, () => onchainMarket(address, ocKey)).catch(() => null);
+      if (oc) return oc;
     }
+    const j: any = await cached(`ds:tok:${address.toLowerCase()}`, () =>
+      getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`),
+    );
     pairs = j?.pairs ?? [];
   } else if (query) {
     const j = await cached(`ds:q:${query.toLowerCase()}`, () =>

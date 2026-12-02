@@ -56,8 +56,36 @@ async function checkSourcify(chain, address) {
   }
 }
 
-// ---- DexScreener market data ----
+// ---- Market data: pools read on-chain first (src/dexchain.ts); DexScreener only fills gaps ----
+// DexScreener's terms forbid passing its data on, so it is consulted only for what the chain read
+// cannot supply (pool age off Base, volume on pools we do not cover).
 async function checkDexScreener(chain, address) {
+  let oc = null;
+  try {
+    const { onchainMarket, dexChainKey } = await import("../dexchain.ts");
+    const key = dexChainKey(chain);
+    if (key) oc = await onchainMarket(address, key);
+  } catch { oc = null; }
+  if (oc && oc.volume_24h != null && oc.pair_created_at != null) return fromOnchain(oc, null);
+  const ds = await checkDexScreenerApi(chain, address);
+  return oc ? fromOnchain(oc, ds.listed ? ds : null) : ds;
+}
+function fromOnchain(oc, ds) {
+  return {
+    listed: true,
+    dexId: oc.dex,
+    pairAddress: oc.pair_address,
+    priceUsd: oc.price_usd,
+    liquidityUsd: oc.liquidity_usd || 0,
+    volume24h: oc.volume_24h != null ? oc.volume_24h : (ds ? ds.volume24h : 0),
+    txCount24h: oc.txns_24h ? oc.txns_24h.buys + oc.txns_24h.sells : (ds ? ds.txCount24h : 0),
+    pairCreatedAt: oc.pair_created_at != null ? oc.pair_created_at : (ds ? ds.pairCreatedAt : null),
+    fdv: oc.fdv,
+    marketCap: null,
+    source: ds ? "onchain + dexscreener (age/volume)" : "onchain",
+  };
+}
+async function checkDexScreenerApi(chain, address) {
   try {
     const r = await web(`https://api.dexscreener.com/latest/dex/tokens/${address}`, "GET");
     if (r.status === 200) {

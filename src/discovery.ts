@@ -181,7 +181,7 @@ export const ENDPOINTS: Endpoint[] = [
   scoreboardDiscovery,
   {
     method: "GET", path: "/token/risk/{address}", price: P.tokenRisk,
-    description: "ONE-CALL TOKEN RISK SCORE (0-100): fuses holder concentration from real Transfer logs, Sourcify verification, bytecode analysis, DexScreener liquidity/volume, and recent-recipient distribution into a single verdict (low/medium/high/critical). Replaces 5+ chained API calls -- RPC event scans, Sourcify fetch, bytecode download, DexScreener lookup, supply sampling -- plus the scoring logic to weigh them. Answers 'is this token safe to hold?' before an agent commits. Address validated pre-paywall (400, never a charge).",
+    description: "ONE-CALL TOKEN RISK SCORE (0-100): fuses holder concentration from real Transfer logs, Sourcify verification, bytecode analysis, DEX liquidity/volume read from the pools on-chain, and recent-recipient distribution into a single verdict (low/medium/high/critical). Replaces 5+ chained API calls -- RPC event scans, Sourcify fetch, bytecode download, DexScreener lookup, supply sampling -- plus the scoring logic to weigh them. Answers 'is this token safe to hold?' before an agent commits. Address validated pre-paywall (400, never a charge).",
     input: {
       address: { type: "string", required: true, example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
       chain: { type: "string", required: false, default: "base", enum: ["base", "eth"] },
@@ -275,7 +275,7 @@ export const ENDPOINTS: Endpoint[] = [
     output_example: {
       query: "PEPE", chain: "ethereum", token: { symbol: "PEPE", address: "0x6982…" },
       price_usd: 0.0000271, liquidity_usd: 14000000, volume_24h: 5200000,
-      price_change_pct: { h1: 0.3, h24: -4.6 }, dex: "uniswap", source: "dexscreener",
+      price_change_pct: { h1: 0.3, h24: -4.6 }, dex: "uniswap_v3_0.3%", source: "onchain",
     },
   },
   {

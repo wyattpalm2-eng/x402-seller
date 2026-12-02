@@ -62,7 +62,7 @@ Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog
 | `GET /etf/flows?symbols=IBIT,FBTC,ARKB&days=5` | $0.01 | Daily net flow estimates for US spot BTC/ETH ETFs -- aggregates 10+ Yahoo Finance OHLCV feeds and computes volume-weighted flow so a bot avoids 10+ calls and manual flow math. |
 | `GET /onchain/liquidity?chain=base&address=0x…` | $0.01 | Liquidity-drain detector from a self-collected reserve time-series (exists nowhere free): draining_fast/draining/stable/growing + %-change |
 | `GET /token/concentration/:address?chain=base` | $0.01 | Returns Gini coefficient, top-10% share, HHI, and Shannon entropy for a token's holder distribution, computed from real on-chain ERC-20 Transfer events fetched from a public Base/Ethereum RPC. |
-| `GET /token/risk/:address?chain=base` | $0.01 | Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DexScreener liquidity/volume into one 0-100 score. |
+| `GET /token/risk/:address?chain=base` | $0.01 | Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DEX liquidity/volume read on-chain into one 0-100 score. |
 | `GET /verdict?tokenAddress=0x…&chain=base` | $0.01 | Token verdict: grade A–F + one line, from the same engine as /vet. |
 | `GET /wallet/fingerprint/:address?chain=base` | $0.01 | Composite wallet fingerprint (0-100) for any Base or Ethereum address: aggregates native balance, tx count, contract bytecode, ERC-20 token holdings, and DeFi protocol exposure (DefiLlama). |
 | `GET /weather/consensus?lat=40.71&lon=-74.01` | $0.01 | Cross-source weather consensus + agreement score (keyless: MET Norway + NWS + airport METAR + DWD). |
@@ -188,7 +188,7 @@ src/
   history.ts     liquidity time-series poller + drain detector
   record.ts      the self-graded public track record
   composites.ts  /vet and /brief answer endpoints
-  crypto.ts      on-chain aggregator (DexScreener/GeckoTerminal/DeFiLlama)
+  crypto.ts      token market data (on-chain DEX pools via dexchain.ts; DexScreener/GeckoTerminal fallback)
   funnel.ts      who viewed (402) vs who bought — demand telemetry
 scripts/
   selfbuy.mts    one-command real x402 purchase (settlement proof)

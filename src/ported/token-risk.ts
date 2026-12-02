@@ -27,7 +27,7 @@ tokenRiskRouter.get("/token/risk/:address", (req: Request, res: Response) => {
 export const tokenRiskRoutes = {
   "GET /token/risk/:address": {
     accepts: [{ scheme: "exact", price: PRICE_TOKEN_RISK, network: NETWORK, payTo: getReceiveAddress() }],
-    description: "Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DexScreener liquidity/volume into one 0-100 score. Five separate API calls and the scoring logic, collapsed into one.",
+    description: "Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DEX liquidity/volume read on-chain into one 0-100 score. Five separate API calls and the scoring logic, collapsed into one.",
     mimeType: "application/json",
   },
 };
@@ -37,7 +37,7 @@ export const tokenRiskCatalog = [
     route: "GET /token/risk/:address",
     price: PRICE_TOKEN_RISK,
     params: "?chain=base",
-    desc: "Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DexScreener liquidity/volume into one 0-100 score. Five separate API calls and the scoring logic, collapsed into one.",
+    desc: "Composite on-chain token risk score for any Base or Ethereum token: fuses holder concentration from Transfer-log sampling, Sourcify verification status, contract bytecode analysis, and DEX liquidity/volume read on-chain into one 0-100 score. Five separate API calls and the scoring logic, collapsed into one.",
   },
 ];
 

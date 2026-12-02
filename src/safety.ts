@@ -47,7 +47,7 @@ import { verdictHonesty } from "./calib-cache.js";
 import { freshRugRead, MODEL_V2_META, isEstablished, AVOID_RUG_PCT } from "./rugcal.js";
 import { survival } from "./survival.js";
 import { price } from "./prices.js";
-import { onchainSnapshot } from "./onchainmarket.js";
+import { onchainMarket, dexChainKey } from "./dexchain.js";
 
 const NETWORK = (process.env.NETWORK?.trim() || "eip155:84532") as `${string}:${string}`;
 // Carries the survival model — see the pricing note in composites.ts.
@@ -176,9 +176,22 @@ async function isReputableToken(chainId: string, addr: string): Promise<boolean>
 const DEXSCREENER_CHAINS: Record<string, string> = {
   "8453": "base", "1": "ethereum", "56": "bsc", "137": "polygon", "42161": "arbitrum", "10": "optimism",
 };
-async function dexMarket(chainId: string, addr: string): Promise<{ listed: boolean; ageDays: number | null; liquidityUsd: number | null; volume24h: number | null; staleMinutes: number | null; priceUsd?: number | null }> {
+async function dexMarket(chainId: string, addr: string): Promise<{ listed: boolean; ageDays: number | null; liquidityUsd: number | null; volume24h: number | null; staleMinutes: number | null; priceUsd?: number | null; source?: string }> {
+  // Primary: the pools themselves, read on-chain (dexchain.ts). DexScreener's terms forbid passing
+  // its data on, so it is only consulted for what the chain read could not supply (pool age off
+  // Base, volume on pools we do not cover), and the answer says which source gave what.
   const slug = DEXSCREENER_CHAINS[chainId];
-  if (!slug) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes: null };
+  const chainKey = dexChainKey(chainId);
+  const oc = chainKey && /^0x[a-fA-F0-9]{40}$/.test(addr)
+    ? await cached(`oc2:${chainKey}:${addr.toLowerCase()}`, () => onchainMarket(addr, chainKey)).catch(() => null)
+    : null;
+  const ocAge = oc?.pair_created_at ? (Date.now() - oc.pair_created_at) / 86400000 : null;
+  const ocVol = oc?.volume_24h ? oc.volume_24h : null;
+  if (oc && ocAge != null && ocVol != null) {
+    return { listed: true, ageDays: ocAge, liquidityUsd: oc.liquidity_usd || null, volume24h: ocVol, staleMinutes: null, priceUsd: oc.price_usd ?? null, source: "onchain" };
+  }
+  if (!slug) return oc ? { listed: true, ageDays: ocAge, liquidityUsd: oc.liquidity_usd || null, volume24h: ocVol, staleMinutes: null, priceUsd: oc.price_usd ?? null, source: "onchain" }
+    : { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes: null };
   const cacheKey = `ds:${chainId}:${addr}`;
   const j = await cached(cacheKey, () =>
     getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(addr)}`),
@@ -187,15 +200,7 @@ async function dexMarket(chainId: string, addr: string): Promise<{ listed: boole
   // liquidity number is precisely what would miss a rug in progress, so it travels with the answer.
   const staleMs = servedStaleAgeMs(cacheKey);
   const staleMinutes = staleMs === null ? null : Math.round(staleMs / 60000);
-  if (j == null && chainId === "8453") {
-    // DexScreener unreachable (usually a 429 on Render's shared IP) and nothing cached: read the
-    // pool's liquidity on-chain so the rug model still gets its most important input. Age is not
-    // available from this source and stays null (unknown, not "old").
-    const oc = await cached(`oc:tok:${addr.toLowerCase()}`, () => onchainSnapshot(addr)).catch(() => null);
-    if (oc) return { listed: true, ageDays: null, liquidityUsd: oc.liquidity_usd || null, volume24h: null, staleMinutes: null, priceUsd: oc.price_usd ?? null };
-  }
   const pairs = Array.isArray(j?.pairs) ? j.pairs.filter((p: any) => p?.chainId === slug) : [];
-  if (!pairs.length) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes };
   let oldestMs = Infinity, maxLiq = 0, vol = 0, px: number | null = null;
   for (const p of pairs) {
     const created = Number(p.pairCreatedAt); // DexScreener returns epoch MILLISECONDS
@@ -203,8 +208,14 @@ async function dexMarket(chainId: string, addr: string): Promise<{ listed: boole
     const liq = Number(p.liquidity?.usd);
     if (Number.isFinite(liq) && liq > maxLiq) { maxLiq = liq; vol = Number(p.volume?.h24) || 0; px = Number(p.priceUsd) || null; }
   }
-  const ageDays = Number.isFinite(oldestMs) ? (Date.now() - oldestMs) / 86400000 : null;
-  return { listed: true, ageDays, liquidityUsd: maxLiq || null, volume24h: vol || null, staleMinutes, priceUsd: px };
+  const dsAge = Number.isFinite(oldestMs) ? (Date.now() - oldestMs) / 86400000 : null;
+  if (oc) {
+    // Chain read first; DexScreener only fills the gaps.
+    return { listed: true, ageDays: ocAge ?? dsAge, liquidityUsd: oc.liquidity_usd || maxLiq || null, volume24h: ocVol ?? (vol || null),
+      staleMinutes: ocAge == null || ocVol == null ? staleMinutes : null, priceUsd: oc.price_usd ?? px, source: pairs.length ? "onchain + dexscreener (age/volume)" : "onchain" };
+  }
+  if (!pairs.length) return { listed: false, ageDays: null, liquidityUsd: null, volume24h: null, staleMinutes };
+  return { listed: true, ageDays: dsAge, liquidityUsd: maxLiq || null, volume24h: vol || null, staleMinutes, priceUsd: px, source: "dexscreener" };
 }
 
 const EVM_ADDR = /^0x[a-fA-F0-9]{40}$/;
@@ -571,7 +582,7 @@ export async function safetyReport(chainKey: string, address: string) {
     bs ? "blockscout (verification + holders)" : null,
     badLookup ? "known-bad address lists (ofac + mew + scamsniffer)" : null,
     trusted ? "reputable token list (uniswap default)" : null,
-    dex?.listed ? "dexscreener (pair age + liquidity)" : null,
+    dex?.listed ? `${dex.source ?? "dexscreener"} (pair age + liquidity)` : null,
   ].filter(Boolean) as string[];
   const confidence = needsReview ? "low (sources disagree)" : haveBoth ? "high" : "medium (single source)";
 

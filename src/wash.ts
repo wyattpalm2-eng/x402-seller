@@ -17,6 +17,7 @@
  * What it cannot tell apart, and says so: a market maker or arbitrage bot also round-trips. The
  * output reports the evidence and a verdict, not an accusation.
  */
+import { onchainMarket, dexChainKey } from "./dexchain.js";
 import { Router, type Request, type Response } from "express";
 import { serve } from "./crypto.js";
 import { priceToUsd } from "./stats.js";
@@ -87,8 +88,13 @@ const u = (hex: string) => BigInt(hex);
 const s256 = (hex: string) => BigInt.asIntN(256, BigInt(hex));
 
 async function findPool(chain: Chain, token: string) {
-  // Same cache key as tokenSnapshot (crypto.ts), so inside /vet the two share ONE DexScreener
-  // request, and a 429 spell is answered from the last good reading instead of failing.
+  // Pools come from the on-chain reader first (dexchain.ts); DexScreener (terms forbid passing its
+  // data on) only when the chain read finds nothing, e.g. a pool type it does not cover.
+  const oc = await cached(`oc2:${dexChainKey(chain)}:${token.toLowerCase()}`, () => onchainMarket(token, dexChainKey(chain)!)).catch(() => null);
+  if (oc?.pools?.length) {
+    return oc.pools.slice(0, 3).map((p: any) => ({ pairAddress: p.address, dexId: p.dex, labels: [], liquidity: { usd: p.liquidity_usd },
+      baseToken: { address: token, symbol: oc.token.symbol }, quoteToken: { address: p.quote } }));
+  }
   const j = await cached(`ds:tok:${token.toLowerCase()}`, () =>
     getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(token)}`),
   );
