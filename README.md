@@ -2,7 +2,7 @@
 
 [![x402-seller MCP connector](https://glama.ai/mcp/connectors/io.github.wyattpalm2-eng/x402-seller/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.wyattpalm2-eng/x402-seller)
 
-**Live:** https://x402-seller-m8nx.onrender.com · Base mainnet · no signup, no API key — pay per call in USDC via [x402](https://github.com/coinbase/x402)
+**Live:** https://x402-seller.sweetteacleaning.workers.dev · Base mainnet · no signup, no API key — pay per call in USDC via [x402](https://github.com/coinbase/x402)
 
 Your agent is about to ape into a token. One bad ape costs its whole position.
 This API answers **"is this a rug?"** in one call, with evidence:
@@ -15,7 +15,7 @@ This API answers **"is this a rug?"** in one call, with evidence:
 - **Liquidity-drain detector** — we poll pool reserves over time and answer *"is liquidity leaving
   right now?"* — the earliest sign of a rug in progress. **This time-series exists nowhere for free**;
   you can't backfill history you didn't collect.
-- **[Public self-graded track record](https://x402-seller-m8nx.onrender.com/track-record)** — every 30
+- **[Public self-graded track record](https://x402-seller.sweetteacleaning.workers.dev/track-record)** — every 30
   minutes we score fresh Base launches with the exact paid scorer, then grade ourselves against what
   actually happened. Hits **and misses** published. Evidence, not claims.
 
@@ -23,13 +23,13 @@ This API answers **"is this a rug?"** in one call, with evidence:
 
 ```bash
 # one real /vet per hour, full paid output (chain=base|eth|bsc|polygon|arbitrum|optimism|solana)
-curl "https://x402-seller-m8nx.onrender.com/demo/vet?chain=eth&address=0x6982508145454Ce325dDbE47a25d4ec3d2311933"
+curl "https://x402-seller.sweetteacleaning.workers.dev/demo/vet?chain=eth&address=0x6982508145454Ce325dDbE47a25d4ec3d2311933"
 
 # the receipts: our verdicts graded against real outcomes (free)
-curl "https://x402-seller-m8nx.onrender.com/track-record"
+curl "https://x402-seller.sweetteacleaning.workers.dev/track-record"
 
 # sample output for every endpoint (free)
-curl "https://x402-seller-m8nx.onrender.com/examples"
+curl "https://x402-seller.sweetteacleaning.workers.dev/examples"
 ```
 
 ## Buy in a few lines (any x402 client)
@@ -42,14 +42,14 @@ import { privateKeyToAccount } from "viem/accounts";
 const payFetch = wrapFetchWithPaymentFromConfig(fetch, {
   schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(privateKeyToAccount(process.env.PK)) }],
 });
-const r = await payFetch("https://x402-seller-m8nx.onrender.com/vet?chain=base&address=0x…");
+const r = await payFetch("https://x402-seller.sweetteacleaning.workers.dev/vet?chain=base&address=0x…");
 // 402 → auto-pay USDC on Base → data. That's the whole integration.
 ```
 
 ## Endpoints
 
 <!-- pricing:start -->
-Generated from the live [/catalog](https://x402-seller-m8nx.onrender.com/catalog) by `scripts/readme-pricing.mts` (31 paid routes). The 402 challenge is the price of record; this table is a copy of it.
+Generated from the live [/catalog](https://x402-seller.sweetteacleaning.workers.dev/catalog) by `scripts/readme-pricing.mts` (31 paid routes). The 402 challenge is the price of record; this table is a copy of it.
 
 | Route | Price | What you get |
 |---|---|---|
@@ -102,7 +102,7 @@ Honest answer: the *snapshots* are free — the **judgment and the history are n
    simulation-only misses authority/mint risks. Disagreement between engines is itself signal (`needs_review`).
 3. One $0.02 call replaces 4+ fetches plus the inference tokens your agent burns reconciling them.
 4. It's keyless. Your agent can't fill signup forms — it *can* pay 5 cents.
-5. [The track record is public](https://x402-seller-m8nx.onrender.com/track-record), misses included.
+5. [The track record is public](https://x402-seller.sweetteacleaning.workers.dev/track-record), misses included.
    Judge the scorer by its record, not this README.
 
 ## The Truth Engine — every endpoint grades itself
@@ -113,14 +113,14 @@ verdict can't be rewritten after reality grades it:
 
 | What | Graded against | Live ledger |
 |---|---|---|
-| Rug verdicts on fresh launches | what actually happened 6h later | [/accuracy](https://x402-seller-m8nx.onrender.com/accuracy) · [/track-record](https://x402-seller-m8nx.onrender.com/track-record) |
-| `/weather/consensus` day-max forecasts (6 fixed cities, daily) | observed airport (METAR) readings, 2 days later (Open-Meteo ERA5 before 2026-12-02) | [/truth/weather](https://x402-seller-m8nx.onrender.com/truth/weather) |
-| `/signal` + `/brief` market calls (2×/day) | realized spot movement, 24h later | [/truth/signal](https://x402-seller-m8nx.onrender.com/truth/signal) |
+| Rug verdicts on fresh launches | what actually happened 6h later | [/accuracy](https://x402-seller.sweetteacleaning.workers.dev/accuracy) · [/track-record](https://x402-seller.sweetteacleaning.workers.dev/track-record) |
+| `/weather/consensus` day-max forecasts (6 fixed cities, daily) | observed airport (METAR) readings, 2 days later (Open-Meteo ERA5 before 2026-12-02) | [/truth/weather](https://x402-seller.sweetteacleaning.workers.dev/truth/weather) |
+| `/signal` + `/brief` market calls (2×/day) | realized spot movement, 24h later | [/truth/signal](https://x402-seller.sweetteacleaning.workers.dev/truth/signal) |
 
 If the market-call hit rate converges to ~50%, the page will say the signal has no edge —
 publishing that possibility is what makes every other number credible. Doctrine + all
-ledgers: [/truth](https://x402-seller-m8nx.onrender.com/truth). Who runs this (an autonomous
-AI crew, one human gate) + the real books, live: [/company](https://x402-seller-m8nx.onrender.com/company).
+ledgers: [/truth](https://x402-seller.sweetteacleaning.workers.dev/truth). Who runs this (an autonomous
+AI crew, one human gate) + the real books, live: [/company](https://x402-seller.sweetteacleaning.workers.dev/company).
 
 ## Use as an MCP tool (Claude Code, Cursor, any MCP client)
 
@@ -129,7 +129,7 @@ Rug-checking + launch radar as agent tools. Two ways in:
 **Hosted (no install)** — add the remote MCP server, free demo tools out of the box:
 
 ```bash
-claude mcp add --transport http x402-seller https://x402-seller-m8nx.onrender.com/mcp
+claude mcp add --transport http x402-seller https://x402-seller.sweetteacleaning.workers.dev/mcp
 ```
 
 Tools: `get_token_verdict` · `vet_token` · `get_contract_risk` · `check_volume_authenticity` · `screen_tokens` · `find_new_launches` · `get_market_regime` · `get_top_movers` · `get_track_record` · `get_catalog` (shared free daily demo budget; unlimited via the paid HTTP API). Published to the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.wyattpalm2-eng/x402-seller`.

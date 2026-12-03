@@ -76,6 +76,7 @@ import { scoreboardRouter, scoreboardRoutes, scoreboardCatalog, validateRecommen
 import { startDashStatus, dashStatus, setCatalogPaths } from "./dashstatus.js";
 import { batchRouter, batchRoutes, batchCatalog, validateBatch, coinbaseMarkets } from "./batch.js";
 import { price } from "./prices.js";
+import { ADVERTISED_ORIGIN } from "./origin.js";
 
 // ─── Config ──────────────────────────────────────────────────────────────
 const PORT = Number(process.env.PORT || 4021);
@@ -261,7 +262,7 @@ setCatalogPaths(CATALOG.map((e) => String(e.route).split(" ")[1]));
 // their descriptions grew to 535 and 528 characters (found 2026-11-30 by buying every route once).
 // The 402 copy is cut at the last sentence that fits; the full text stays in the discovery documents.
 const MAX_402_DESCRIPTION = 480;
-const PUBLIC_ORIGIN = (process.env.PUBLIC_BASE_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim() || "https://x402-seller-m8nx.onrender.com").replace(/\/+$/, "");
+const PUBLIC_ORIGIN = ADVERTISED_ORIGIN;
 function fit402(d: string): string {
   if (d.length <= MAX_402_DESCRIPTION) return d;
   const cut = d.slice(0, MAX_402_DESCRIPTION);
@@ -352,6 +353,19 @@ app.disable("x-powered-by");
 // dodge. Override via TRUST_PROXY (number or "true"/"false") if rehosting.
 const _tp = process.env.TRUST_PROXY?.trim();
 app.set("trust proxy", _tp === undefined ? true : /^\d+$/.test(_tp) ? Number(_tp) : _tp === "true");
+
+// Cloudflare Worker front door (edge/worker.js): it forwards public traffic here with
+// X-Forwarded-Host set to its own host. Adopt that host so the x402 middleware (which builds the
+// payment resource URL from the Host header) and listings use the Worker's address. Only the
+// Worker's host is accepted; a spoofed value could only change the URL in the caller's own reply.
+const EDGE_HOST_RE = process.env.EDGE_HOSTS?.trim()
+  ? new RegExp(`^(${process.env.EDGE_HOSTS.trim().split(/[\s,]+/).map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`, "i")
+  : /^x402-seller\.[a-z0-9-]+\.workers\.dev$/i;
+app.use((req, _res, next) => {
+  const fh = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim();
+  if (fh && EDGE_HOST_RE.test(fh)) req.headers.host = fh;
+  next();
+});
 
 // Minimal security headers (JSON API — light touch, no external deps).
 app.use((_req, res, next) => {

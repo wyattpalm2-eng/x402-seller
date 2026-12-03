@@ -26,9 +26,10 @@ import { trackRecordSummary } from "./record.js";
 import { washReport } from "./wash.js";
 import { screenTokens } from "./screen.js";
 import { bumpTool } from "./demand.js";
+import { ADVERTISED_ORIGIN } from "./origin.js";
 
 const CHAINS = ["base", "eth", "bsc", "polygon", "arbitrum", "optimism", "solana"] as const;
-const BASE_URL = (process.env.PUBLIC_BASE_URL || "https://x402-seller-m8nx.onrender.com").replace(/\/+$/, "");
+const BASE_URL = ADVERTISED_ORIGIN;
 
 // Shared daily demo budget across the analysis tools, so the free remote server
 // can't be used to farm unlimited paid data. Paid HTTP API has no such cap.

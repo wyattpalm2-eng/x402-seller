@@ -12,8 +12,9 @@
 import { getJson } from "./data.js";
 import { demandHistory } from "./demand-history.js";
 import { leaderboard, ourStanding } from "./scoreboard.js";
+import { ADVERTISED_ORIGIN } from "./origin.js";
 
-const ORIGIN = (process.env.PUBLIC_BASE_URL || "https://x402-seller-m8nx.onrender.com").replace(/\/+$/, "");
+const ORIGIN = ADVERTISED_ORIGIN;
 const HOST = new URL(ORIGIN).hostname;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let PATHS: string[] = [];

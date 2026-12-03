@@ -303,7 +303,7 @@ export const trustDiscovery = {
   price: PRICE_X402_CHECK,
   description: DESC,
   input: {
-    url: { type: "string", required: false, example: "https://x402-seller-m8nx.onrender.com/vet" },
+    url: { type: "string", required: false, example: "https://x402-seller.sweetteacleaning.workers.dev/vet" },
     payTo: { type: "string", required: false, example: "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df" },
   } as In,
   output_example: {

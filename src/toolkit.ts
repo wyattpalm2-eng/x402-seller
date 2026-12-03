@@ -529,8 +529,8 @@ const ALL_TOOLS: Tool[] = [
   {
     path: "/qr-code", price: "$0.001", label: "QR code generator",
     description: "QR code generator: turn any text, URL or payment link into a QR code, returned as SVG markup and a PNG data URL. For agents that need to show a link or address to a human. $0.001, no API key.",
-    params: { data: { required: true, example: "https://x402-seller-m8nx.onrender.com", pattern: /^[\s\S]{1,2000}$/, message: "data must be 1-2000 characters" } },
-    output_example: { data: "https://x402-seller-m8nx.onrender.com", svg: "<svg …>", png_data_url: "data:image/png;base64,…" },
+    params: { data: { required: true, example: "https://x402-seller.sweetteacleaning.workers.dev", pattern: /^[\s\S]{1,2000}$/, message: "data must be 1-2000 characters" } },
+    output_example: { data: "https://x402-seller.sweetteacleaning.workers.dev", svg: "<svg …>", png_data_url: "data:image/png;base64,…" },
     run: async (q) => {
       const [svg, png] = await Promise.all([QRCode.toString(q.data, { type: "svg", margin: 2, errorCorrectionLevel: "M" }), QRCode.toDataURL(q.data, { margin: 2, width: 512, errorCorrectionLevel: "M" })]);
       return { data: q.data, svg, png_data_url: png, size_px: 512, as_of: now() };
@@ -1600,7 +1600,7 @@ const ALL_TOOLS: Tool[] = [
   {
     path: "/agent-readiness", price: "$0.004", label: "Agent readiness scan",
     description: "Agent readiness scan: can AI agents use this website? Checks llms.txt, an MCP server, x402 payment discovery, OpenAPI, an A2A agent card, robots.txt rules for AI crawlers (GPTBot, ClaudeBot…) and sitemap, and scores it 0-100 with what to add. $0.004, no API key.",
-    params: { url: { required: true, example: "https://x402-seller-m8nx.onrender.com", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL" } },
+    params: { url: { required: true, example: "https://x402-seller.sweetteacleaning.workers.dev", pattern: /^https?:\/\/\S+$/, message: "url must be an absolute http(s) URL" } },
     output_example: { site: "https://example.com", score: 55, checks: { llms_txt: true, mcp: false, x402: false, openapi: true, agent_card: false, ai_crawlers_allowed: true, sitemap: true }, missing: ["MCP server", "x402"] },
     run: async (q) => {
       const u = new URL(q.url); const origin = `${u.protocol}//${u.host}`;

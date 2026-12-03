@@ -25,6 +25,7 @@ import { trustDiscovery } from "./trust.js";
 import { scoreboardDiscovery } from "./scoreboard.js";
 import { price } from "./prices.js";
 import { VERDICT_ALIASES } from "./composites.js";
+import { ADVERTISED_ORIGIN } from "./origin.js";
 
 const NETWORK = process.env.NETWORK?.trim() || "eip155:84532";
 const FACILITATOR = process.env.FACILITATOR_URL?.trim() || "https://x402.org/facilitator";
@@ -552,8 +553,8 @@ function baseUrl(req: Request): string {
   // Pin to PUBLIC_BASE_URL when set (recommended once you have a stable domain) so
   // a spoofed Host header can't rewrite the advertised resource URLs. Falls back to
   // the request's proto/host for local + tunnel use.
-  const pinned = process.env.PUBLIC_BASE_URL?.trim();
-  if (pinned) return pinned.replace(/\/+$/, "");
+  // Local runs keep the request host; deployed, advertise the Worker front door (origin.ts).
+  if (process.env.PUBLIC_BASE_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim()) return ADVERTISED_ORIGIN;
   const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol || "http";
   const host = req.headers.host || `localhost:${process.env.PORT || 4021}`;
   return `${proto}://${host}`;

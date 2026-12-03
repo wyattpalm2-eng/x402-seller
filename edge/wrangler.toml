@@ -1,0 +1,11 @@
+name = "x402-seller"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[vars]
+ORIGIN = "https://x402-seller-m8nx.onrender.com"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
