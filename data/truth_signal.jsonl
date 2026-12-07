@@ -643,3 +643,6 @@
 {"id": "signal:BTC:2026-12-06T12", "t": 1796583843472, "kind": "signal", "symbol": "BTC", "slot": "2026-12-06T12", "verdict": "bullish", "momentum": 0.7755, "price0": 46128.505, "graded": false}
 {"id": "signal:ETH:2026-12-06T12", "t": 1796583843494, "kind": "signal", "symbol": "ETH", "slot": "2026-12-06T12", "verdict": "bullish", "momentum": 0.9046, "price0": 1445.09, "graded": false}
 {"id": "brief:BTC:2026-12-06T12", "t": 1796583843753, "kind": "brief", "symbol": "BTC", "slot": "2026-12-06T12", "verdict": "risk_on", "price0": 46128.505, "graded": false}
+{"id": "signal:BTC:2026-12-07T00", "t": 1796607825803, "kind": "signal", "symbol": "BTC", "slot": "2026-12-07T00", "verdict": "bullish", "momentum": 0.7138, "price0": 46131.51, "graded": false}
+{"id": "signal:ETH:2026-12-07T00", "t": 1796607825824, "kind": "signal", "symbol": "ETH", "slot": "2026-12-07T00", "verdict": "bullish", "momentum": 0.7077, "price0": 1431.08, "graded": false}
+{"id": "brief:BTC:2026-12-07T00", "t": 1796607826144, "kind": "brief", "symbol": "BTC", "slot": "2026-12-07T00", "verdict": "risk_on", "price0": 46131.51, "graded": false}
