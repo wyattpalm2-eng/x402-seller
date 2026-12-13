@@ -176,6 +176,11 @@ pre .c{color:var(--ink-3)}
 .cat .r{font-family:"Geist Mono",monospace;font-size:13px;color:var(--ink)}
 .cat .d{font-size:13.5px;color:var(--ink-2)}
 .cat .p{font-family:"Geist Mono",monospace;font-size:13px;color:var(--accent)}
+.find{width:100%;margin-top:40px;padding:14px 18px;border-radius:14px;border:1px solid var(--hair-2);background:var(--shell);color:var(--ink);font:inherit;font-size:14px;outline:none}
+.find:focus{border-color:var(--accent)}
+#allcat{margin-top:20px}
+.cat .row[hidden]{display:none}
+#allcat .q{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--ink-3);margin-top:3px;overflow-wrap:anywhere;max-height:3.2em;overflow:hidden}
 @media (max-width:767px){.cat .row{grid-template-columns:1fr auto}.cat .d{grid-column:1/-1;order:3}}
 
 footer{padding:64px 0 80px;border-top:1px solid var(--hair);margin-top:40px;color:var(--ink-3);font-size:13px}
@@ -200,6 +205,7 @@ footer a:hover{color:var(--ink)}
   <a class="l" href="#check">Check</a>
   <a class="l" href="#proof">Proof</a>
   <a class="l opt" href="#agents">For agents</a>
+  <a class="l opt" href="#all">All endpoints</a>
   <a class="l opt" href="/catalog">Catalog</a>
 </nav>
 
@@ -339,6 +345,17 @@ const { verdict, survival, why } = await res.json();</span></pre>
       <div class="cat rv" id="cat"></div>
     </div>
   </section>
+
+  <section id="all">
+    <div class="wrap">
+      <span class="eyebrow rv"><i></i>Everything</span>
+      <h2 class="rv d1">All <span id="all-n">164</span> endpoints.</h2>
+      <p class="sub rv d2">Rug checks are the headline, but the same wallet pays for weather, onchain reads, prices, web utilities and more. Same x402 payment, no key, no signup.</p>
+      <input class="find rv" id="find" type="search" placeholder="Search endpoints, e.g. weather, gas, dns, wallet" aria-label="Search endpoints" autocomplete="off" spellcheck="false">
+      <div class="cat" id="allcat"></div>
+      <p class="sub" id="none" hidden>No endpoint matches that.</p>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -405,6 +422,25 @@ const { verdict, survival, why } = await res.json();</span></pre>
       row.append(el("div", "d", desc.charAt(0).toUpperCase() + desc.slice(1)));
       row.append(el("div", "p", e.price));
       cat.append(row);
+    });
+    const all = (d.endpoints || d.catalog || []).slice().sort((a, b) => a.route.localeCompare(b.route));
+    $("all-n").textContent = all.length;
+    const allcat = $("allcat");
+    const items = all.map((e) => {
+      const row = el("div", "row");
+      const r = el("div", "r", e.route.replace(/^GET /, ""));
+      if (e.params && e.params.length > 1) r.append(el("div", "q", e.params));
+      row.append(r);
+      row.append(el("div", "d", (e.desc || "").replace(/^[A-Z][A-Z0-9 /&-]{3,}\s*[—:-]\s*/, "")));
+      row.append(el("div", "p", e.price));
+      allcat.append(row);
+      return [row, (e.route + " " + (e.desc || "") + " " + (e.params || "")).toLowerCase()];
+    });
+    $("find").addEventListener("input", (ev) => {
+      const q = ev.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      items.forEach(([row, text]) => { const ok = q.every((w) => text.includes(w)); row.hidden = !ok; if (ok) shown++; });
+      $("none").hidden = shown > 0;
     });
   }).catch(() => {});
 
