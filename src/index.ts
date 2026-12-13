@@ -955,7 +955,7 @@ app.use((req, res, next) => {
   else if (req.path.startsWith("/token/concentration/")) err = validateTokenConcentration(q, req.path);
   else if (req.path.startsWith("/wx/ag/")) err = validateWxAg(q, req.path);
   else if (req.path === "/wx/storm") err = validateStormRisk(q, req.path);
-  else if (req.path === "/yield/surface") err = validateYieldSurface(q, req.path);
+  else if (req.path === "/yield/surface") err = validateYieldSurface(q);
   else if (req.path.startsWith("/wallet/fingerprint/")) err = validateWalletFingerprint(q, req.path);
   else if (req.path.startsWith("/token/risk/")) err = validateTokenRisk(q, req.path);
   else if (req.path.startsWith("/token/wash/")) err = validateWash(q, req.path);

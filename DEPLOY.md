@@ -6,7 +6,32 @@ public HTTPS URL. Ranked fastest → most durable.
 
 ---
 
-## (a) cloudflared quick tunnel — zero account, ~30 seconds  ⭐ start here
+## (0) Run on your Mac behind the Worker — one command, free  ⭐ use this while Render is suspended
+
+The public address buyers and directories use is the Cloudflare Worker
+(`https://x402-seller.<subdomain>.workers.dev`, see `src/origin.ts` and `edge/worker.js`). It only
+forwards to `ORIGIN`. This path points `ORIGIN` at your Mac through a free quick tunnel, so the
+public address, listings and x402scan entry stay the same.
+
+One-time: `brew install cloudflared`, `npm install`, `npx wrangler login` (browser, free account).
+Then, any time:
+
+```bash
+./scripts/run-on-mac.sh
+```
+
+It starts the server (with `caffeinate` so the Mac stays awake), opens the tunnel, and re-deploys
+the Worker with the new tunnel URL (a quick tunnel URL changes on every restart; the Worker address
+does not). If the tunnel drops it restarts and re-points the Worker. `--no-worker` skips the
+Worker step and just prints the tunnel URL. Verify: `curl -i https://<worker>/price?symbol=BTC` → `HTTP 402`.
+
+Limits: the Mac must stay on, awake and online (lid open or on power with a display/clamshell
+setup); requests during a tunnel restart (a few seconds) fail; quick tunnels have no SLA. Counters
+in `data/` live on this Mac, so they no longer reset on Render restarts. For a permanent tunnel URL
+you would need a domain on Cloudflare (named tunnel), which is not free. The always-on fix is
+moving to a host that does not suspend (see (b)).
+
+## (a) cloudflared quick tunnel — zero account, ~30 seconds (manual, no Worker)
 
 Instant public HTTPS in front of your local server. No signup, no DNS.
 
