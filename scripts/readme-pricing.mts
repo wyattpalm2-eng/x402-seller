@@ -8,7 +8,7 @@
  */
 import fs from "node:fs";
 
-const BASE = process.env.CATALOG_BASE || "https://x402-seller-m8nx.onrender.com";
+const BASE = process.env.CATALOG_BASE || "https://x402-seller.sweetteacleaning.workers.dev";
 const START = "<!-- pricing:start -->";
 const END = "<!-- pricing:end -->";
 

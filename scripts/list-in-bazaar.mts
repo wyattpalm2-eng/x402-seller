@@ -21,7 +21,7 @@ import { ExactEvmScheme } from "@x402/evm";
 import { privateKeyToAccount } from "viem/accounts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = "https://x402-seller-m8nx.onrender.com";
+const BASE = "https://x402-seller.sweetteacleaning.workers.dev";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const DRY = process.argv.includes("--dry-run");
 const PAYAI = process.argv.includes("payai");

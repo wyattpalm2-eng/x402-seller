@@ -11,7 +11,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://x402-seller-m8nx.onrender.com/mcp"
+      "url": "https://x402-seller.sweetteacleaning.workers.dev/mcp"
     }
   ]
 }

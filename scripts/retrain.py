@@ -20,7 +20,7 @@ import argparse, json, math, os, subprocess, sys, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LIVE = "https://x402-seller-m8nx.onrender.com/track-record/raw"
+LIVE = "https://x402-seller.sweetteacleaning.workers.dev/track-record/raw"
 MIN_ROWS = 400          # below this the walk-forward folds are too thin to mean anything
 MIN_AUC = 0.85          # a fit worse than this is not worth shipping over the current one
 C = 0.2

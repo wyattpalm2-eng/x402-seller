@@ -19,7 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const BASE = (process.env.X402_SELLER_URL || "https://x402-seller-m8nx.onrender.com").replace(/\/+$/, "");
+const BASE = (process.env.X402_SELLER_URL || "https://x402-seller.sweetteacleaning.workers.dev").replace(/\/+$/, "");
 const PK = process.env.X402_BUYER_PK;
 
 // Paying fetch when a burner key is provided; plain fetch otherwise.

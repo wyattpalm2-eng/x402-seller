@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SELLER_BASE = "https://x402-seller-m8nx.onrender.com";
+const SELLER_BASE = "https://x402-seller.sweetteacleaning.workers.dev";
 const K = { scheme: "exact", network: "eip155:8453", asset: "USDC", payTo: "0x72B944dA66263bE35c2a2eDFeF5c525d58fa53Df", mimeType: "application/json" };
 
 // Keyless upstreams the seller already uses. A SOLD handler may only hit these
