@@ -15,6 +15,7 @@
     "@coinbase/x402": "^2.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@mozilla/readability": "0.6.0",
+    "@paxiom/receipts": "^0.4.0",
     "@x402/core": "^2.19.0",
     "@x402/evm": "^2.19.0",
     "@x402/express": "^2.19.0",
