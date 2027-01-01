@@ -820,3 +820,9 @@
 {"id": "miami:2026-12-07", "t": 1796607815510, "city": "miami", "lat": 25.76, "lon": -80.19, "date": "2026-12-07", "predicted_max_c": 27.9, "consensus_now_c": 26.7, "sources_used": 3, "graded": false}
 {"id": "london:2026-12-07", "t": 1796607817611, "city": "london", "lat": 51.51, "lon": -0.13, "date": "2026-12-07", "predicted_max_c": 7.8, "consensus_now_c": 7.9, "sources_used": 2, "graded": false}
 {"id": "tokyo:2026-12-07", "t": 1796607818411, "city": "tokyo", "lat": 35.68, "lon": 139.69, "date": "2026-12-07", "predicted_max_c": 13.9, "consensus_now_c": 13.4, "sources_used": 2, "graded": false}
+{"id": "nyc:2027-01-01", "t": 1798764081799, "city": "nyc", "lat": 40.71, "lon": -74.01, "date": "2027-01-01", "predicted_max_c": 5.4, "consensus_now_c": 5.8, "sources_used": 3, "graded": false}
+{"id": "la:2027-01-01", "t": 1798764084301, "city": "la", "lat": 34.05, "lon": -118.24, "date": "2027-01-01", "predicted_max_c": 14.6, "consensus_now_c": 16.1, "sources_used": 3, "graded": false}
+{"id": "chicago:2027-01-01", "t": 1798764084704, "city": "chicago", "lat": 41.88, "lon": -87.63, "date": "2027-01-01", "predicted_max_c": 4.3, "consensus_now_c": 3.9, "sources_used": 3, "graded": false}
+{"id": "miami:2027-01-01", "t": 1798764086100, "city": "miami", "lat": 25.76, "lon": -80.19, "date": "2027-01-01", "predicted_max_c": 23, "consensus_now_c": 20.7, "sources_used": 3, "graded": false}
+{"id": "london:2027-01-01", "t": 1798764086505, "city": "london", "lat": 51.51, "lon": -0.13, "date": "2027-01-01", "predicted_max_c": 3, "consensus_now_c": 3.4, "sources_used": 2, "graded": false}
+{"id": "tokyo:2027-01-01", "t": 1798764087907, "city": "tokyo", "lat": 35.68, "lon": 139.69, "date": "2027-01-01", "predicted_max_c": 12.2, "consensus_now_c": 8.1, "sources_used": 2, "graded": false}
